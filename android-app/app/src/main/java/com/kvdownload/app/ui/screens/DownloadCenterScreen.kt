@@ -107,7 +107,13 @@ import com.kvdownload.app.ui.components.AstryxStatPill
 import com.kvdownload.app.ui.components.AstryxStatusBadge
 import com.kvdownload.app.ui.components.AstryxTone
 import com.kvdownload.app.ui.theme.LocalAstryxPalette
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+import org.json.JSONObject
 
 private val COMPOSER_URL_REGEX = Regex("""https?://[^\s<>"]+""", RegexOption.IGNORE_CASE)
 
@@ -156,6 +162,8 @@ fun DownloadCenterScreen(
     // Playlist / Channel inspector state
     var showScanSheet by remember { mutableStateOf(false) }
     var scanLoading by remember { mutableStateOf(false) }
+    var scanJob by remember { mutableStateOf<Job?>(null) }
+    var scanAutoSelect by remember { mutableStateOf(true) }
     var scanTitle by remember { mutableStateOf("Channel / Playlist") }
     var scanChannel by remember { mutableStateOf("") }
     var scanEntries by remember { mutableStateOf<List<ScanEntry>>(emptyList()) }
@@ -216,37 +224,176 @@ fun DownloadCenterScreen(
     }
 
     fun inspectUrl(targetUrl: String) {
+        scanJob?.cancel()
         showScanSheet = true
         scanLoading = true
+        scanAutoSelect = true
         scanError = null
+        scanTitle = "Channel / Playlist"
+        scanChannel = ""
         scanEntries = emptyList()
-        scope.launch {
-            try {
-                val res = RetrofitClient.getApi().scanUrl(targetUrl, start = 1, limit = 50)
-                val scanData = res.scan ?: res
-                val scanErr = res.error ?: scanData.error
-                if (!scanErr.isNullOrBlank()) {
-                    scanError = scanErr
-                } else {
-                    scanTitle = scanData.title ?: scanData.playlistTitle ?: "Channel / Playlist"
-                    scanChannel = scanData.channel ?: scanData.uploader ?: ""
-                    val list = scanData.entries.orEmpty().ifEmpty {
-                        val u = scanData.webpage_url ?: targetUrl
-                        listOf(
-                            ScanEntry(
-                                id = scanData.id ?: "single",
-                                url = u,
-                                title = scanData.title ?: u,
-                                thumbnail = scanData.thumbnail,
-                                channel = scanChannel
-                            )
-                        )
+        scanSelectedUrls = emptySet()
+
+        scanJob = scope.launch {
+            val collected = ArrayList<ScanEntry>()
+            val seenUrls = HashSet<String>()
+            val seenIds = HashSet<String>()
+            var streamChannel = ""
+            var doneError: String? = null
+            var lastFlushMs = 0L
+
+            suspend fun flushCollected() {
+                val snapshot = collected.toList()
+                withContext(Dispatchers.Main) {
+                    scanEntries = snapshot
+                    if (scanAutoSelect) {
+                        val nextSel = HashSet<String>(scanSelectedUrls)
+                        for (e in snapshot) {
+                            val u = e.resolvedUrl()
+                            if (u.isNotBlank()) nextSel.add(u)
+                        }
+                        scanSelectedUrls = nextSel
                     }
-                    scanEntries = list
-                    scanSelectedUrls = list.map { it.resolvedUrl() }.toSet()
                 }
+            }
+
+            try {
+                withContext(Dispatchers.IO) {
+                    val req = Request.Builder()
+                        .url(RetrofitClient.scanStreamUrl(targetUrl))
+                        .header("Accept", "text/event-stream")
+                        .build()
+
+                    RetrofitClient.sseHttpClient.newCall(req).execute().use { resp ->
+                        if (!resp.isSuccessful) {
+                            throw IllegalStateException("HTTP ${resp.code}")
+                        }
+                        val reader = resp.body?.charStream()?.buffered()
+                            ?: throw IllegalStateException("Empty stream body")
+                        var line: String?
+                        while (reader.readLine().also { line = it } != null) {
+                            val trimmed = line?.trim().orEmpty()
+                            if (!trimmed.startsWith("data:")) continue
+                            val payload = trimmed.removePrefix("data:").trim()
+                            if (payload.isBlank()) continue
+                            val evt = try {
+                                JSONObject(payload)
+                            } catch (_: Exception) {
+                                continue
+                            }
+                            when (evt.optString("type")) {
+                                "meta" -> {
+                                    val t = evt.optString("title").takeIf { it.isNotBlank() }
+                                    val ch = evt.optString("channel").takeIf { it.isNotBlank() }
+                                        ?: evt.optString("uploader").takeIf { it.isNotBlank() }
+                                    if (!ch.isNullOrBlank()) streamChannel = ch
+                                    withContext(Dispatchers.Main) {
+                                        if (t != null) scanTitle = t
+                                        if (ch != null) scanChannel = ch
+                                    }
+                                }
+                                "item" -> {
+                                    val obj = evt.optJSONObject("entry") ?: continue
+                                    val rawUrl = obj.optString("url").ifBlank { obj.optString("webpage_url") }
+                                    val id = obj.optString("id").ifBlank { rawUrl }
+                                    val finalUrl = rawUrl.ifBlank { id }
+                                    if (finalUrl.isBlank() || seenUrls.contains(finalUrl) || seenIds.contains(id)) {
+                                        continue
+                                    }
+                                    seenUrls.add(finalUrl)
+                                    seenIds.add(id)
+
+                                    val durStr = obj.optString("durationString").takeIf { it.isNotBlank() }
+                                        ?: obj.optString("duration_string").takeIf { it.isNotBlank() }
+                                        ?: formatSecondsDuration(obj.optDouble("duration", 0.0))
+
+                                    val entry = ScanEntry(
+                                        id = id,
+                                        url = obj.optString("url"),
+                                        webpage_url = obj.optString("webpage_url").takeIf { it.isNotBlank() },
+                                        title = obj.optString("title").ifBlank { finalUrl },
+                                        durationString = durStr,
+                                        thumbnail = obj.optString("thumbnail").takeIf { it.isNotBlank() },
+                                        uploader = obj.optString("uploader").takeIf { it.isNotBlank() },
+                                        channel = obj.optString("channel").takeIf { it.isNotBlank() }
+                                            ?: streamChannel.takeIf { it.isNotBlank() },
+                                        infoJsonPath = obj.optString("infoJsonPath").takeIf { it.isNotBlank() }
+                                            ?: obj.optString("info_json_path").takeIf { it.isNotBlank() }
+                                    )
+                                    collected.add(entry)
+                                    val now = System.currentTimeMillis()
+                                    if (collected.size <= 15 || collected.size % 5 == 0 || now - lastFlushMs >= 150L) {
+                                        lastFlushMs = now
+                                        flushCollected()
+                                    }
+                                }
+                                "done" -> {
+                                    doneError = evt.optString("error").takeIf { it.isNotBlank() }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                flushCollected()
+
+                if (collected.isEmpty()) {
+                    val res = RetrofitClient.getApi().scanUrl(targetUrl, start = 1, limit = 500)
+                    val scanData = res.scan ?: res
+                    val scanErr = res.error ?: scanData.error ?: doneError
+                    if (!scanErr.isNullOrBlank()) {
+                        scanError = scanErr
+                    } else {
+                        scanTitle = scanData.title ?: scanData.playlistTitle ?: "Channel / Playlist"
+                        scanChannel = scanData.channel ?: scanData.uploader ?: ""
+                        val list = scanData.entries.orEmpty().ifEmpty {
+                            val u = scanData.webpage_url ?: targetUrl
+                            listOf(
+                                ScanEntry(
+                                    id = scanData.id ?: "single",
+                                    url = u,
+                                    title = scanData.title ?: u,
+                                    thumbnail = scanData.thumbnail,
+                                    channel = scanChannel
+                                )
+                            )
+                        }
+                        scanEntries = list
+                        scanSelectedUrls = list.map { it.resolvedUrl() }.toSet()
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
-                scanError = e.message ?: "Scan failed"
+                if (collected.isEmpty()) {
+                    try {
+                        val res = RetrofitClient.getApi().scanUrl(targetUrl, start = 1, limit = 500)
+                        val scanData = res.scan ?: res
+                        val scanErr = res.error ?: scanData.error
+                        if (!scanErr.isNullOrBlank()) {
+                            scanError = scanErr
+                        } else {
+                            scanTitle = scanData.title ?: scanData.playlistTitle ?: "Channel / Playlist"
+                            scanChannel = scanData.channel ?: scanData.uploader ?: ""
+                            val list = scanData.entries.orEmpty().ifEmpty {
+                                val u = scanData.webpage_url ?: targetUrl
+                                listOf(
+                                    ScanEntry(
+                                        id = scanData.id ?: "single",
+                                        url = u,
+                                        title = scanData.title ?: u,
+                                        thumbnail = scanData.thumbnail,
+                                        channel = scanChannel
+                                    )
+                                )
+                            }
+                            scanEntries = list
+                            scanSelectedUrls = list.map { it.resolvedUrl() }.toSet()
+                        }
+                    } catch (fbErr: Exception) {
+                        scanError = fbErr.message ?: e.message ?: "Scan failed"
+                    }
+                }
             } finally {
                 scanLoading = false
             }
@@ -853,7 +1000,10 @@ fun DownloadCenterScreen(
     }
 
     if (showScanSheet) {
-        ModalBottomSheet(onDismissRequest = { showScanSheet = false }) {
+        ModalBottomSheet(onDismissRequest = {
+            scanJob?.cancel()
+            showScanSheet = false
+        }) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -869,21 +1019,36 @@ fun DownloadCenterScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(scanTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (scanChannel.isNotBlank()) {
-                            Text(scanChannel, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                            Text(
+                                text = "$scanChannel · ${scanEntries.size} items",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textSecondary
+                            )
                         }
                     }
                     TextButton(
                         onClick = {
                             val allUrls = scanEntries.map { it.resolvedUrl() }.toSet()
-                            scanSelectedUrls = if (scanSelectedUrls.size == allUrls.size) emptySet() else allUrls
+                            if (scanSelectedUrls.size == allUrls.size && allUrls.isNotEmpty()) {
+                                scanAutoSelect = false
+                                scanSelectedUrls = emptySet()
+                            } else {
+                                scanAutoSelect = true
+                                scanSelectedUrls = allUrls
+                            }
                         }
                     ) {
-                        Text(if (scanSelectedUrls.size == scanEntries.size) "Clear" else "Select All")
+                        Text(
+                            if (scanSelectedUrls.size == scanEntries.size && scanEntries.isNotEmpty())
+                                "Clear (${scanSelectedUrls.size})"
+                            else
+                                "Select All (${scanEntries.size})"
+                        )
                     }
                 }
 
                 when {
-                    scanLoading -> {
+                    scanLoading && scanEntries.isEmpty() -> {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -895,10 +1060,25 @@ fun DownloadCenterScreen(
                             Text("Scanning entries...", modifier = Modifier.padding(start = 10.dp))
                         }
                     }
-                    scanError != null -> {
+                    scanError != null && scanEntries.isEmpty() -> {
                         Text(scanError ?: "Scan failed", color = palette.error)
                     }
                     else -> {
+                        if (scanLoading) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                Text(
+                                    text = "Scanning... (${scanEntries.size} found)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.accentText
+                                )
+                            }
+                        }
+
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -952,6 +1132,7 @@ fun DownloadCenterScreen(
                             onClick = {
                                 val chosen = scanEntries.filter { scanSelectedUrls.contains(it.resolvedUrl()) }
                                 if (chosen.isEmpty()) return@AstryxGradientButton
+                                scanJob?.cancel()
                                 showScanSheet = false
                                 scope.launch {
                                     try {
@@ -1391,6 +1572,15 @@ private fun formatLabel(format: String): String = when (format) {
     "480p" -> "480p"
     "audio" -> "MP3"
     else -> "Highest"
+}
+
+private fun formatSecondsDuration(seconds: Double): String? {
+    if (seconds <= 0.0 || seconds.isNaN()) return null
+    val total = seconds.toInt()
+    val h = total / 3600
+    val m = (total % 3600) / 60
+    val s = total % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
 }
 
 private fun statusOrder(status: String): Int = when (status) {

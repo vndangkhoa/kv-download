@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-const DefaultAppVersion = "1.0.52"
+const DefaultAppVersion = "1.0.53"
 
 // AppVersionInfo describes the latest Android client release metadata served to mobile clients.
 type AppVersionInfo struct {
@@ -37,7 +37,7 @@ func AppVersionHandler(w http.ResponseWriter, r *http.Request) {
 		ApkURL:         "https://syno.vndns.net/kvdownload-v" + ver + ".apk",
 		LatestApkURL:   "https://syno.vndns.net/kvdownload-release.apk",
 		ReleasePageURL: "https://syno.vndns.net/package/kvdownload",
-		Notes:          "Native X / Twitter (x.com) video resolution and direct downloading across Webapp, Server Queue, In-App Browser, and Android Private Vault, with portrait-aware quality selection and quote-tweet fallback.",
+		Notes:          "Full Facebook share/profile Reels fetching & caching, direct share-link queue expansion, and live SSE streaming in Webapp & Android.",
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(info)

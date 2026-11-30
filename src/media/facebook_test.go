@@ -388,3 +388,79 @@ func TestResolveAndStreamFbReelShareLink(t *testing.T) {
 	}
 	t.Logf("Streamed single reel item URL: %s", items[0].Url)
 }
+
+func TestExtractFbProfileFromResolvedURL(t *testing.T) {
+	cases := []struct {
+		resolved string
+		wantH    string
+		wantNorm string
+	}{
+		{
+			resolved: "https://www.facebook.com/ppppppppioi?rdid=HrbiKxQC8AhVLW5r&share_url=https%3A%2F%2Fwww.facebook.com%2Fshare%2F1RZcWpMu3S%2F",
+			wantH:    "ppppppppioi",
+			wantNorm: "https://m.facebook.com/ppppppppioi/videos/",
+		},
+		{
+			resolved: "https://www.facebook.com/profile.php?id=100008007098112",
+			wantH:    "100008007098112",
+			wantNorm: "https://m.facebook.com/profile.php?id=100008007098112&sk=reels_tab",
+		},
+		{
+			resolved: "https://www.facebook.com/pages/My-Page/123456",
+			wantH:    "My-Page",
+			wantNorm: "https://m.facebook.com/pages/My-Page/123456/reels/",
+		},
+		{
+			resolved: "https://www.facebook.com/people/John-Doe/1000012345/",
+			wantH:    "John-Doe",
+			wantNorm: "https://m.facebook.com/profile.php?id=1000012345&sk=reels_tab",
+		},
+		{
+			resolved: "https://www.facebook.com/share/1RZcWpMu3S/",
+			wantH:    "Facebook",
+			wantNorm: "",
+		},
+		{
+			resolved: "https://www.facebook.com/reel/1192745163282872",
+			wantH:    "Facebook",
+			wantNorm: "",
+		},
+	}
+
+	for _, tc := range cases {
+		h, norm := extractFbProfileFromResolvedURL(tc.resolved)
+		if h != tc.wantH || norm != tc.wantNorm {
+			t.Errorf("extractFbProfileFromResolvedURL(%q) = (%q, %q), want (%q, %q)", tc.resolved, h, norm, tc.wantH, tc.wantNorm)
+		}
+	}
+}
+
+func TestFbProfileCacheAndDedup(t *testing.T) {
+	if vid := extractFbVid("https://www.facebook.com/reel/123456789"); vid != "123456789" {
+		t.Fatalf("extractFbVid(reel) = %q, want 123456789", vid)
+	}
+	if vid := extractFbVid("https://www.facebook.com/videos/123456789"); vid != "123456789" {
+		t.Fatalf("extractFbVid(videos) = %q, want 123456789", vid)
+	}
+
+	key := fbCacheKey(fbProfileCacheTargetKey("ppppppppioi_test", "https://m.facebook.com/ppppppppioi_test/videos/"), "")
+	if _, _, _, ok := getFbCachedEntries(key); ok {
+		t.Fatalf("expected cache miss for %q", key)
+	}
+	sample := []ScanEntry{
+		{Id: "https://www.facebook.com/reel/1111111", Title: "R1", Url: "https://www.facebook.com/reel/1111111", Category: "Reels"},
+		{Id: "https://www.facebook.com/reel/2222222", Title: "R2", Url: "https://www.facebook.com/reel/2222222", Category: "Reels"},
+	}
+	setFbCachedEntries(key, "ppppppppioi_test — Facebook Videos", "ppppppppioi_test", sample)
+
+	got, title, ch, ok := getFbCachedEntries(key)
+	if !ok || len(got) != 2 || title != "ppppppppioi_test — Facebook Videos" || ch != "ppppppppioi_test" {
+		t.Fatalf("unexpected cache hit result: ok=%v len=%d title=%q ch=%q", ok, len(got), title, ch)
+	}
+	// Mutate returned slice to confirm defensive copy
+	got[0].Title = "mutated"
+	got2, _, _, ok2 := getFbCachedEntries(key)
+	if !ok2 || got2[0].Title != "R1" {
+		t.Fatalf("expected defensive copy in fbProfileCache, got %+v", got2)
+	}
+}

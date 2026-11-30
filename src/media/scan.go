@@ -106,7 +106,7 @@ func ScanUrlWithPagination(inputUrl string, cookies string, start int, limit int
 			log.Info().Msgf("Resolved Facebook share link to single video: %s -> %s", url, resolved)
 			url = resolved
 		} else if !strings.Contains(strings.ToLower(url), "/share/r/") && !strings.Contains(strings.ToLower(url), "/share/v/") {
-			profileHandle, normalizedURL := extractFbProfileFromShareURL(url, cookies)
+			profileHandle, normalizedURL := extractFbProfileFromResolvedURL(resolved)
 			if profileHandle != "Facebook" && normalizedURL != "" {
 				log.Info().Msgf("Resolved Facebook share link: %s -> profile=%s, URL=%s", url, profileHandle, normalizedURL)
 				return ScrapeFacebookVideosFromNormalized(normalizedURL, cookies, profileHandle, start, limit)
@@ -639,7 +639,7 @@ func StreamScanUrl(ctx context.Context, inputUrl string, cookies string, onEntry
 			log.Info().Msgf("Resolved Facebook share link to single video for stream: %s -> %s", cleanURL, resolved)
 			cleanURL = resolved
 		} else if !strings.Contains(strings.ToLower(cleanURL), "/share/r/") && !strings.Contains(strings.ToLower(cleanURL), "/share/v/") {
-			profileHandle, normalizedURL := extractFbProfileFromShareURL(cleanURL, cookies)
+			profileHandle, normalizedURL := extractFbProfileFromResolvedURL(resolved)
 			if profileHandle != "Facebook" && normalizedURL != "" {
 				log.Info().Msgf("Resolved Facebook share link for stream: %s -> profile=%s, URL=%s", cleanURL, profileHandle, normalizedURL)
 				return StreamFacebookVideosFromNormalized(ctx, normalizedURL, cookies, profileHandle, onEntry, onMeta)

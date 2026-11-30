@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { AlbumEntry } from '@/types';
-import { enqueueItems, scanMediaUrl } from '@/lib/api';
+import { enqueueItems, scanMediaUrl, streamScanMediaUrl } from '@/lib/api';
 import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
 import { Button } from '@astryxdesign/core/Button';
 import { Badge } from '@astryxdesign/core/Badge';
@@ -38,6 +38,7 @@ export function AlbumModal({ url, onClose, onSuccess }: AlbumModalProps) {
   const [entries, setEntries] = useState<AlbumEntry[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [isLoading, setIsLoading] = useState(true);
+  const [isStreaming, setIsStreaming] = useState(false);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,67 +48,152 @@ export function AlbumModal({ url, onClose, onSuccess }: AlbumModalProps) {
   const [scanTitle, setScanTitle] = useState('Channel / Playlist Batch');
   const [scanChannel, setScanChannel] = useState('');
   const [totalEntries, setTotalEntries] = useState<number>(0);
+  const autoSelectRef = useRef(true);
 
   useEffect(() => {
     let active = true;
+    const controller = new AbortController();
+    autoSelectRef.current = true;
+
+    const mapRawEntry = (e: any, idx: number, fallbackChannel: string): AlbumEntry => ({
+      id: e.id || `item-${idx}`,
+      url: e.url || e.webpage_url || url,
+      title: e.title || `Track ${idx + 1}`,
+      duration: e.durationString || e.duration_string || e.duration || '',
+      thumbnail: e.thumbnail,
+      uploader: e.uploader || fallbackChannel,
+      channel: e.channel || e.uploader || fallbackChannel,
+      infoJsonPath: e.infoJsonPath || e.info_json_path,
+    });
+
+    const loadFallback = async (priorError?: string) => {
+      const data = await scanMediaUrl(url, 1, 50);
+      if (!active) return;
+
+      const scanData = data?.scan ?? data;
+      const scanError = data?.error || scanData?.error;
+      if (scanError) {
+        setError(scanError);
+        return;
+      }
+
+      const rawTitle = scanData.title || scanData.playlistTitle || 'Playlist / Channel Selection';
+      const rawChannel = scanData.channel || scanData.uploader || '';
+      setScanTitle(rawTitle);
+      setScanChannel(rawChannel);
+      setTotalEntries(Number(scanData.playlistCount || scanData.totalCount || 0));
+
+      const list: AlbumEntry[] = (scanData.entries || []).map((e: any, idx: number) =>
+        mapRawEntry(e, idx, rawChannel)
+      );
+
+      if (list.length === 0 && scanData.webpage_url) {
+        list.push({
+          id: scanData.id || 'single',
+          url: scanData.webpage_url,
+          title: scanData.title || url,
+          duration: scanData.durationString || scanData.duration_string || '',
+          thumbnail: scanData.thumbnail,
+          uploader: rawChannel,
+          channel: rawChannel,
+          infoJsonPath: scanData.infoJsonPath,
+        });
+      }
+
+      if (list.length === 0 && priorError) {
+        setError(priorError);
+        return;
+      }
+
+      setEntries(list);
+      setSelectedIds(new Set(list.map((it) => it.id)));
+      setHasMore(Boolean(scanData.hasMore) || Number(scanData.playlistCount || 0) > list.length);
+    };
+
     const load = async () => {
       setIsLoading(true);
+      setIsStreaming(true);
       setError(null);
+      setEntries([]);
+      setSelectedIds(new Set());
+      setHasMore(false);
+      setTotalEntries(0);
+
+      let receivedCount = 0;
+      let streamChannel = '';
+      let streamDoneError = '';
+      const seenUrls = new Set<string>();
+      const seenIds = new Set<string>();
+
       try {
-        const data = await scanMediaUrl(url, 1, 50);
+        await streamScanMediaUrl(
+          url,
+          {
+            onMeta: (meta) => {
+              if (!active) return;
+              if (meta.title) setScanTitle(meta.title);
+              const ch = meta.channel || meta.uploader || '';
+              if (ch) {
+                streamChannel = ch;
+                setScanChannel(ch);
+              }
+              if (meta.total && meta.total > 0) {
+                setTotalEntries(meta.total);
+              }
+            },
+            onItem: (raw, count) => {
+              if (!active) return;
+              const entry = mapRawEntry(raw, Math.max(0, count - 1), streamChannel);
+              if (seenUrls.has(entry.url) || seenIds.has(entry.id)) return;
+              seenUrls.add(entry.url);
+              seenIds.add(entry.id);
+              receivedCount++;
+
+              setIsLoading(false);
+              setEntries((prev) => [...prev, entry]);
+              setTotalEntries((prev) => (prev > receivedCount ? prev : receivedCount));
+              if (autoSelectRef.current) {
+                setSelectedIds((prev) => {
+                  const next = new Set(prev);
+                  next.add(entry.id);
+                  return next;
+                });
+              }
+            },
+            onDone: (errMsg) => {
+              if (errMsg) streamDoneError = errMsg;
+            },
+          },
+          controller.signal
+        );
+
         if (!active) return;
-
-        const scanData = data?.scan ?? data;
-        const scanError = data?.error || scanData?.error;
-        if (scanError) {
-          setError(scanError);
-          setIsLoading(false);
-          return;
+        setIsStreaming(false);
+        if (receivedCount === 0) {
+          await loadFallback(streamDoneError || undefined);
         }
-
-        const rawTitle = scanData.title || scanData.playlistTitle || 'Playlist / Channel Selection';
-        const rawChannel = scanData.channel || scanData.uploader || '';
-        setScanTitle(rawTitle);
-        setScanChannel(rawChannel);
-        setTotalEntries(Number(scanData.playlistCount || scanData.totalCount || 0));
-
-        const list: AlbumEntry[] = (scanData.entries || []).map((e: any, idx: number) => ({
-          id: e.id || `item-${idx}`,
-          url: e.url || e.webpage_url || url,
-          title: e.title || `Track ${idx + 1}`,
-          duration: e.durationString || e.duration_string || e.duration || '',
-          thumbnail: e.thumbnail,
-          uploader: e.uploader || rawChannel,
-          channel: e.channel || e.uploader || rawChannel,
-          infoJsonPath: e.infoJsonPath || e.info_json_path,
-        }));
-
-        if (list.length === 0 && scanData.webpage_url) {
-          list.push({
-            id: scanData.id || 'single',
-            url: scanData.webpage_url,
-            title: scanData.title || url,
-            duration: scanData.durationString || scanData.duration_string || '',
-            thumbnail: scanData.thumbnail,
-            uploader: rawChannel,
-            channel: rawChannel,
-            infoJsonPath: scanData.infoJsonPath,
-          });
-        }
-
-        setEntries(list);
-        setSelectedIds(new Set(list.map((it) => it.id)));
-        setHasMore(Boolean(scanData.hasMore) || (Number(scanData.playlistCount || 0) > list.length));
       } catch (err: any) {
-        if (active) setError(err?.message || 'Failed to inspect URL');
+        if (!active || controller.signal.aborted) return;
+        setIsStreaming(false);
+        if (receivedCount === 0) {
+          try {
+            await loadFallback(err?.message);
+          } catch (fbErr: any) {
+            if (active) setError(fbErr?.message || err?.message || 'Failed to inspect URL');
+          }
+        }
       } finally {
-        if (active) setIsLoading(false);
+        if (active) {
+          setIsStreaming(false);
+          setIsLoading(false);
+        }
       }
     };
 
     load();
     return () => {
       active = false;
+      controller.abort();
     };
   }, [url]);
 
@@ -161,8 +247,10 @@ export function AlbumModal({ url, onClose, onSuccess }: AlbumModalProps) {
 
   const toggleSelectAll = () => {
     if (selectedIds.size >= entries.length) {
+      autoSelectRef.current = false;
       setSelectedIds(new Set());
     } else {
+      autoSelectRef.current = true;
       setSelectedIds(new Set(entries.map((e) => e.id)));
     }
   };
@@ -314,6 +402,12 @@ export function AlbumModal({ url, onClose, onSuccess }: AlbumModalProps) {
             </div>
           ) : (
             <div className="space-y-2">
+              {isStreaming && (
+                <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-[var(--color-accent-muted)] text-xs font-medium text-[var(--color-text-primary)]">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--color-icon-accent)] shrink-0" />
+                  <span>Scanning... {entries.length} items found</span>
+                </div>
+              )}
               {filteredEntries.map((item, idx) => {
                 const isSelected = selectedIds.has(item.id);
                 return (

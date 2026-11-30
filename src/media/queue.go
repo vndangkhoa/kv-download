@@ -186,6 +186,27 @@ func formatDurationFloat(sec float64) string {
 	return strconv.Itoa(m) + ":" + pad2(s)
 }
 
+func enqueueFacebookChannelScan(scan *ScanInfo, sourceURL, format, cookies, rateLimit string) []*DownloadTask {
+	gid := "grp_" + GetMD5Hash(sourceURL, nil)[:10]
+	gTitle := scan.Title
+	if gTitle == "" {
+		gTitle = scan.Channel
+	}
+	if gTitle == "" {
+		gTitle = "Facebook Videos"
+	}
+	out := make([]*DownloadTask, 0, len(scan.Entries))
+	for _, entry := range scan.Entries {
+		tTitle := entry.Title
+		if tTitle == "" {
+			tTitle = scan.Title
+		}
+		task := GlobalQueue.AddTaskWithGroup(entry.Url, format, cookies, rateLimit, tTitle, entry.Thumbnail, scan.Title, scan.Channel, "", gid, gTitle, "channel", formatDurationFloat(entry.Duration))
+		out = append(out, task)
+	}
+	return out
+}
+
 func pad2(v int) string {
 	if v < 10 {
 		return "0" + strconv.Itoa(v)
@@ -1870,24 +1891,32 @@ func QueueAddHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		for _, u := range cleanUrls {
+			if IsFacebookShareURL(u) {
+				resolved := resolveFbShareURL(u, body.Cookies)
+				if resolved != "" && IsFacebookVideoURL(resolved) {
+					if canon := fbCanonicalVideoUrl(resolved); canon != "" {
+						resolved = canon
+					}
+					u = resolved
+				} else if !strings.Contains(strings.ToLower(u), "/share/r/") && !strings.Contains(strings.ToLower(u), "/share/v/") {
+					profileHandle, normalizedURL := extractFbProfileFromResolvedURL(resolved)
+					var scan *ScanInfo
+					var err error
+					if profileHandle != "Facebook" && normalizedURL != "" {
+						scan, _, err = ScrapeFacebookVideosFromNormalized(normalizedURL, body.Cookies, profileHandle, 1, fbScrapeMaxEntries)
+					} else {
+						scan, _, err = ScrapeFacebookVideos(u, body.Cookies, 1, fbScrapeMaxEntries)
+					}
+					if err == nil && scan != nil && len(scan.Entries) > 0 {
+						addedTasks = append(addedTasks, enqueueFacebookChannelScan(scan, u, body.Format, body.Cookies, body.RateLimit)...)
+						continue
+					}
+				}
+			}
+
 			if IsFacebookProfileURL(u) {
-				if scan, _, err := ScrapeFacebookVideos(u, body.Cookies, 1, 100); err == nil && scan != nil && len(scan.Entries) > 0 {
-					gid := "grp_" + GetMD5Hash(u, nil)[:10]
-					gTitle := scan.Title
-					if gTitle == "" {
-						gTitle = scan.Channel
-					}
-					if gTitle == "" {
-						gTitle = "Facebook Videos"
-					}
-					for _, entry := range scan.Entries {
-						tTitle := entry.Title
-						if tTitle == "" {
-							tTitle = scan.Title
-						}
-						task := GlobalQueue.AddTaskWithGroup(entry.Url, body.Format, body.Cookies, body.RateLimit, tTitle, entry.Thumbnail, scan.Title, scan.Channel, "", gid, gTitle, "channel", formatDurationFloat(entry.Duration))
-						addedTasks = append(addedTasks, task)
-					}
+				if scan, _, err := ScrapeFacebookVideos(u, body.Cookies, 1, fbScrapeMaxEntries); err == nil && scan != nil && len(scan.Entries) > 0 {
+					addedTasks = append(addedTasks, enqueueFacebookChannelScan(scan, u, body.Format, body.Cookies, body.RateLimit)...)
 					continue
 				}
 			}

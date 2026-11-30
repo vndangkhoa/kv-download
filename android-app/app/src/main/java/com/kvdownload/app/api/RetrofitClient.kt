@@ -146,6 +146,12 @@ object RetrofitClient {
             .build()
     }
 
+    val sseHttpClient: OkHttpClient by lazy {
+        streamHttpClient.newBuilder()
+            .readTimeout(180, TimeUnit.SECONDS)
+            .build()
+    }
+
     /**
      * Bounded HTTP/1.1 client dedicated to ExoPlayer video/audio playback so Range
      * reads never stall indefinitely or hit HTTP/2 flow-control locks on Synology Nginx.
@@ -247,6 +253,9 @@ object RetrofitClient {
         }
         return "${getBaseUrl()}/thumbnail?path=${urlEncode(item.path)}"
     }
+
+    fun scanStreamUrl(targetUrl: String): String =
+        "${getBaseUrl()}/api/scan/stream?url=${urlEncode(targetUrl)}"
 
     fun browserProxyUrl(targetUrl: String): String =
         "${getBaseUrl()}/api/browser/proxy?url=${urlEncode(targetUrl)}"

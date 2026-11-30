@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"html"
@@ -15,6 +17,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -32,9 +35,72 @@ import (
 // that yt-dlp can download (using the configured cookies / impersonation).
 
 const fbScrapeMaxPages = 80
+const fbFallbackMaxPages = 8
 const fbScrapeMaxEntries = 500
 const fbRequestTimeout = 25 * time.Second
 const fbLookahead = 16384
+const fbCacheTTL = 5 * time.Minute
+
+type fbProfileCacheEntry struct {
+	entries   []ScanEntry
+	title     string
+	channel   string
+	fetchedAt time.Time
+}
+
+var (
+	fbCacheMu      sync.RWMutex
+	fbProfileCache = make(map[string]fbProfileCacheEntry)
+)
+
+func fbCacheKey(profileKey, cookieHeader string) string {
+	sum := sha256.Sum256([]byte(cookieHeader))
+	return strings.ToLower(strings.TrimSpace(profileKey)) + "|" + hex.EncodeToString(sum[:8])
+}
+
+func fbProfileCacheTargetKey(profileHandle, targetURL string) string {
+	h := strings.TrimSpace(profileHandle)
+	if h != "" && !strings.EqualFold(h, "Facebook") {
+		return "handle:" + strings.ToLower(h)
+	}
+	return "url:" + strings.ToLower(strings.TrimSpace(targetURL))
+}
+
+func getFbCachedEntries(key string) ([]ScanEntry, string, string, bool) {
+	fbCacheMu.RLock()
+	entry, ok := fbProfileCache[key]
+	fbCacheMu.RUnlock()
+	if !ok || time.Since(entry.fetchedAt) > fbCacheTTL || len(entry.entries) == 0 {
+		return nil, "", "", false
+	}
+	copied := make([]ScanEntry, len(entry.entries))
+	copy(copied, entry.entries)
+	return copied, entry.title, entry.channel, true
+}
+
+func setFbCachedEntries(key, title, channel string, entries []ScanEntry) {
+	if len(entries) == 0 || key == "" {
+		return
+	}
+	copied := make([]ScanEntry, len(entries))
+	copy(copied, entries)
+	now := time.Now()
+	fbCacheMu.Lock()
+	if len(fbProfileCache) > 32 {
+		for k, v := range fbProfileCache {
+			if now.Sub(v.fetchedAt) > fbCacheTTL {
+				delete(fbProfileCache, k)
+			}
+		}
+	}
+	fbProfileCache[key] = fbProfileCacheEntry{
+		entries:   copied,
+		title:     title,
+		channel:   channel,
+		fetchedAt: now,
+	}
+	fbCacheMu.Unlock()
+}
 
 var (
 	fbHostnameRe = regexp.MustCompile(`(?i)^https?://([a-z0-9-]+\.)?(facebook\.com|fb\.com)/`)
@@ -102,66 +168,62 @@ func IsFacebookShareURL(raw string) bool {
 
 // resolveFbShareURL follows the redirect of a Facebook share link to find the actual
 // profile/video/page URL. Returns the resolved URL or empty string on failure.
-// It sends cookies from the request (passed via cookieHeader) for better results,
-// but also works without cookies since share links often resolve without auth.
+// It checks HTTP 302 Location headers first (~250ms), then falls back to curl_cffi and HTML parsing.
 func resolveFbShareURL(inputURL, cookieHeader string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
 	cookieHeader = fbCookieHeader(cookieHeader, inputURL)
 
-	// 1. Try curl_cffi first (handles desktop 302 redirects and JS redirects best)
+	// 1. Fast path: Go http.Client checking the initial HTTP 3xx Location header without downloading full pages.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, inputURL, nil)
+	if err == nil {
+		req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+		req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+		req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+		req.Header.Set("Sec-Fetch-Mode", "navigate")
+		if cookieHeader != "" {
+			req.Header.Set("Cookie", cookieHeader)
+		}
+
+		client := &http.Client{
+			Timeout: 6 * time.Second,
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}
+
+		if resp, errDo := client.Do(req); errDo == nil {
+			loc := ""
+			if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+				loc = strings.TrimSpace(resp.Header.Get("Location"))
+			}
+			var bodyLoc string
+			if loc == "" && resp.StatusCode == http.StatusOK {
+				bodyLoc = extractProfileFromHTML(io.LimitReader(resp.Body, 500*1024))
+			}
+			_ = resp.Body.Close()
+			if loc != "" && !IsFacebookShareURL(loc) && !strings.Contains(loc, "/share/") && !strings.Contains(strings.ToLower(loc), "/login") {
+				return loc
+			}
+			if bodyLoc != "" && !IsFacebookShareURL(bodyLoc) && !strings.Contains(bodyLoc, "/share/") && !strings.Contains(strings.ToLower(bodyLoc), "/login") {
+				return bodyLoc
+			}
+		}
+	}
+
+	// 2. Fallback: curl_cffi (handles JS redirects / anti-bot cases)
 	result, err := resolveShareCurlCffi(ctx, inputURL, cookieHeader)
 	if err == nil && result != "" && !IsFacebookShareURL(result) && !strings.Contains(result, "/share/") {
 		return result
 	}
 
-	// 2. Parse the share page HTML directly to extract profile info (works without cookies/redirects)
+	// 3. Fallback: Parse the share page HTML directly to extract profile info
 	result = extractProfileFromSharePageHTML(ctx, inputURL, cookieHeader)
 	if result != "" && !IsFacebookShareURL(result) && !strings.Contains(result, "/share/") {
 		return result
 	}
 
-	// 3. Fallback: use Go's http client with Desktop User-Agent to catch redirect Location header
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, inputURL, nil)
-	if err != nil {
-		return ""
-	}
-	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
-	req.Header.Set("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8")
-	if cookieHeader != "" {
-		req.Header.Set("Cookie", cookieHeader)
-	}
-
-	client := &http.Client{
-		Timeout: 10 * time.Second,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			return http.ErrUseLastResponse // Stop after first redirect
-		},
-	}
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return ""
-	}
-	defer resp.Body.Close()
-
-	// Check for redirect
-	var loc string
-	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
-		loc = resp.Header.Get("Location")
-		if loc != "" && !IsFacebookShareURL(loc) && !strings.Contains(loc, "/share/") {
-			return loc
-		}
-	}
-
-	// Even without redirect, try to extract profile info from the response body
-	if loc == "" || IsFacebookShareURL(loc) {
-		loc = extractProfileFromHTML(resp.Body)
-	}
-	if loc != "" && !IsFacebookShareURL(loc) && !strings.Contains(loc, "/share/") {
-		return loc
-	}
 	return ""
 }
 
@@ -274,27 +336,22 @@ func extractProfileFromHTML(r io.Reader) string {
 	return ""
 }
 
-// extractFbProfileFromShareURL tries to extract the actual profile handle from a
-// resolved Facebook share link. It returns the profile handle and the normalized
-// profile URL for scraping.
-func extractFbProfileFromShareURL(inputURL, cookieHeader string) (profileHandle, normalizedURL string) {
-	resolved := resolveFbShareURL(inputURL, cookieHeader)
+// extractFbProfileFromResolvedURL extracts the profile handle and normalized
+// mobile scraping URL from an already-resolved Facebook URL.
+func extractFbProfileFromResolvedURL(resolved string) (profileHandle, normalizedURL string) {
 	if resolved == "" || IsFacebookShareURL(resolved) || strings.Contains(resolved, "/share/") || IsFacebookVideoURL(resolved) {
 		return "Facebook", ""
 	}
 
-	// Try to extract the profile handle from the resolved URL
 	u, err := url.Parse(resolved)
 	if err != nil {
 		return "Facebook", ""
 	}
 
-	// Check for profile ID query param
 	if id := u.Query().Get("id"); id != "" {
 		return id, "https://m.facebook.com/profile.php?id=" + id + "&sk=reels_tab"
 	}
 
-	// Extract the path and check if it's a profile/page/group
 	path := strings.Trim(strings.TrimSpace(u.Path), "/")
 	if strings.HasPrefix(path, "pages/") {
 		parts := strings.Split(path, "/")
@@ -317,12 +374,10 @@ func extractFbProfileFromShareURL(inputURL, cookieHeader string) (profileHandle,
 		}
 	}
 
-	// Generic profile path (e.g., /username or /username/videos/)
 	if path != "" && !strings.HasPrefix(path, "share/") && path != "share" &&
 		!strings.HasPrefix(path, "login") && !strings.HasPrefix(path, "notes") &&
 		!strings.HasPrefix(path, "messages") && !strings.HasPrefix(path, "groups") &&
 		!strings.HasPrefix(path, "events") && !strings.HasPrefix(path, "photos") {
-		// Strip known non-profile suffixes
 		suffixes := []string{"/reels_tab", "/reels", "/videos_by", "/videos_tagged", "/videos", "/posts", "/photos_by", "/photos", "/about"}
 		for _, s := range suffixes {
 			if strings.HasSuffix(strings.ToLower(path), s) {
@@ -336,6 +391,13 @@ func extractFbProfileFromShareURL(inputURL, cookieHeader string) (profileHandle,
 	}
 
 	return "Facebook", ""
+}
+
+// extractFbProfileFromShareURL tries to extract the actual profile handle from a
+// Facebook share link. It returns the profile handle and the normalized
+// profile URL for scraping.
+func extractFbProfileFromShareURL(inputURL, cookieHeader string) (profileHandle, normalizedURL string) {
+	return extractFbProfileFromResolvedURL(resolveFbShareURL(inputURL, cookieHeader))
 }
 
 // resolveShareCurlCffi uses Python curl_cffi to follow Facebook share link redirects.
@@ -1275,49 +1337,53 @@ func ScrapeFacebookVideos(inputURL, cookies string, start, limit int) (*ScanInfo
 
 	cookieHeader := fbCookieHeader(cookies, inputURL)
 	profile := extractFbProfile(inputURL)
+	title := profile + " — Facebook Videos"
+	cacheKey := fbCacheKey(fbProfileCacheTargetKey(profile, mobileURL), cookieHeader)
 
-	maxFetch := fbScrapeMaxEntries
-	if start+limit-1 > maxFetch {
-		maxFetch = start + limit - 1
-	}
-
-	// Collect from both GraphQL and HTML scrapers with dedup so we never miss
-	// videos (GraphQL may find only the current page). We always scrape up to
-	// fbScrapeMaxEntries so the offset-window can paginate through all results.
-	graphQLSeen := make(map[string]bool)
-	graphQLEntries := make([]ScanEntry, 0, fbScrapeMaxEntries)
-	_ = fbStreamGraphQLAll(context.Background(), inputURL, cookieHeader, fbScrapeMaxEntries, func(e ScanEntry) {
-		if graphQLSeen[e.Url] || graphQLSeen[e.Id] {
-			return
+	var entries []ScanEntry
+	if cached, cTitle, cChan, ok := getFbCachedEntries(cacheKey); ok {
+		entries = cached
+		if cTitle != "" {
+			title = cTitle
 		}
-		graphQLSeen[e.Url] = true
-		graphQLSeen[e.Id] = true
-		graphQLEntries = append(graphQLEntries, e)
-	})
-
-	// Always run HTML scraper as a secondary source to catch videos the GraphQL
-	// API may not return (e.g., when Facebook's GraphQL only returns the current
-	// visible page rather than the full paginated collection).
-	htmlEntries, _, _, sErr := scrapeFbAll(context.Background(), mobileURL, cookieHeader, profile, fbScrapeMaxEntries)
-	if sErr != nil && len(graphQLEntries) == 0 && len(htmlEntries) == 0 {
-		return nil, sErr.Error(), sErr
-	}
-
-	// Merge: keep GraphQL entries first, then add HTML entries (skip duplicates).
-	seen := make(map[string]bool)
-	for _, e := range graphQLEntries {
-		seen[e.Url] = true
-		seen[e.Id] = true
-	}
-	for _, e := range htmlEntries {
-		if !seen[e.Url] && !seen[e.Id] {
+		if cChan != "" {
+			profile = cChan
+		}
+	} else {
+		seen := make(map[string]bool)
+		graphQLEntries := make([]ScanEntry, 0, fbScrapeMaxEntries)
+		_ = fbStreamGraphQLAll(context.Background(), inputURL, cookieHeader, fbScrapeMaxEntries, func(e ScanEntry) {
+			vid := extractFbVid(e.Url)
+			if seen[vid] || seen[e.Url] || seen[e.Id] {
+				return
+			}
+			seen[vid] = true
 			seen[e.Url] = true
 			seen[e.Id] = true
 			graphQLEntries = append(graphQLEntries, e)
+		})
+
+		if len(graphQLEntries) == 0 {
+			htmlEntries, _, _, sErr := scrapeFbAll(context.Background(), mobileURL, cookieHeader, profile, fbScrapeMaxEntries)
+			if sErr != nil && len(htmlEntries) == 0 {
+				return nil, sErr.Error(), sErr
+			}
+			for _, e := range htmlEntries {
+				vid := extractFbVid(e.Url)
+				if !seen[vid] && !seen[e.Url] && !seen[e.Id] {
+					seen[vid] = true
+					seen[e.Url] = true
+					seen[e.Id] = true
+					graphQLEntries = append(graphQLEntries, e)
+				}
+			}
+		}
+
+		entries = graphQLEntries
+		if len(entries) > 0 {
+			setFbCachedEntries(cacheKey, title, profile, entries)
 		}
 	}
-
-	entries := graphQLEntries
 
 	// Apply offset window (start is 1-based, limit is the page size).
 	total := len(entries)
@@ -1337,10 +1403,10 @@ func ScrapeFacebookVideos(inputURL, cookies string, start, limit int) (*ScanInfo
 
 	hasMore := total > start+limit-1
 	return &ScanInfo{
-		Title:      profile + " — Facebook Videos",
+		Title:      title,
 		Count:      len(entries),
 		TotalCount: total,
-		IsPlaylist: len(entries) > 1,
+		IsPlaylist: len(entries) > 1 || total > 1,
 		Entries:    entries,
 		Channel:    profile,
 		Start:      start,
@@ -1361,47 +1427,54 @@ func ScrapeFacebookVideosFromNormalized(normalizedURL, cookies, profileHandle st
 	}
 
 	cookieHeader := fbCookieHeader(cookies, normalizedURL)
+	profile := profileHandle
+	title := profile + " — Facebook Videos"
+	cacheKey := fbCacheKey(fbProfileCacheTargetKey(profile, normalizedURL), cookieHeader)
 
-	maxFetch := fbScrapeMaxEntries
-	if start+limit-1 > maxFetch {
-		maxFetch = start + limit - 1
-	}
-
-	// Collect from both GraphQL and HTML scrapers with dedup so we never miss
-	// videos. We always scrape up to fbScrapeMaxEntries so the offset-window
-	// can paginate through all results.
-	graphQLSeen := make(map[string]bool)
-	graphQLEntries := make([]ScanEntry, 0, fbScrapeMaxEntries)
-	_ = fbStreamGraphQLAll(context.Background(), normalizedURL, cookieHeader, fbScrapeMaxEntries, func(e ScanEntry) {
-		if graphQLSeen[e.Url] || graphQLSeen[e.Id] {
-			return
+	var entries []ScanEntry
+	if cached, cTitle, cChan, ok := getFbCachedEntries(cacheKey); ok {
+		entries = cached
+		if cTitle != "" {
+			title = cTitle
 		}
-		graphQLSeen[e.Url] = true
-		graphQLSeen[e.Id] = true
-		graphQLEntries = append(graphQLEntries, e)
-	})
-
-	// Always run HTML scraper as a secondary source.
-	htmlEntries, _, _, sErr := scrapeFbAll(context.Background(), normalizedURL, cookieHeader, profileHandle, fbScrapeMaxEntries)
-	if sErr != nil && len(graphQLEntries) == 0 && len(htmlEntries) == 0 {
-		return nil, sErr.Error(), sErr
-	}
-
-	// Merge: keep GraphQL entries first, then add HTML entries (skip duplicates).
-	seen := make(map[string]bool)
-	for _, e := range graphQLEntries {
-		seen[e.Url] = true
-		seen[e.Id] = true
-	}
-	for _, e := range htmlEntries {
-		if !seen[e.Url] && !seen[e.Id] {
+		if cChan != "" {
+			profile = cChan
+		}
+	} else {
+		seen := make(map[string]bool)
+		graphQLEntries := make([]ScanEntry, 0, fbScrapeMaxEntries)
+		_ = fbStreamGraphQLAll(context.Background(), normalizedURL, cookieHeader, fbScrapeMaxEntries, func(e ScanEntry) {
+			vid := extractFbVid(e.Url)
+			if seen[vid] || seen[e.Url] || seen[e.Id] {
+				return
+			}
+			seen[vid] = true
 			seen[e.Url] = true
 			seen[e.Id] = true
 			graphQLEntries = append(graphQLEntries, e)
+		})
+
+		if len(graphQLEntries) == 0 {
+			htmlEntries, _, _, sErr := scrapeFbAll(context.Background(), normalizedURL, cookieHeader, profile, fbScrapeMaxEntries)
+			if sErr != nil && len(htmlEntries) == 0 {
+				return nil, sErr.Error(), sErr
+			}
+			for _, e := range htmlEntries {
+				vid := extractFbVid(e.Url)
+				if !seen[vid] && !seen[e.Url] && !seen[e.Id] {
+					seen[vid] = true
+					seen[e.Url] = true
+					seen[e.Id] = true
+					graphQLEntries = append(graphQLEntries, e)
+				}
+			}
+		}
+
+		entries = graphQLEntries
+		if len(entries) > 0 {
+			setFbCachedEntries(cacheKey, title, profile, entries)
 		}
 	}
-
-	entries := graphQLEntries
 
 	// Apply offset window (start is 1-based, limit is the page size).
 	total := len(entries)
@@ -1421,12 +1494,12 @@ func ScrapeFacebookVideosFromNormalized(normalizedURL, cookies, profileHandle st
 
 	hasMore := total > start+limit-1
 	return &ScanInfo{
-		Title:      profileHandle + " — Facebook Videos",
+		Title:      title,
 		Count:      len(entries),
 		TotalCount: total,
-		IsPlaylist: len(entries) > 1,
+		IsPlaylist: len(entries) > 1 || total > 1,
 		Entries:    entries,
-		Channel:    profileHandle,
+		Channel:    profile,
 		Start:      start,
 		Limit:      limit,
 		HasMore:    hasMore,
@@ -1444,7 +1517,7 @@ func extractFbVid(raw string) string {
 // fbStreamGraphQLAll uses browser-impersonated Python curl_cffi to paginate through
 // Facebook GraphQL collections (Reels, Videos, Posts) and streams each entry as JSON.
 func fbStreamGraphQLAll(ctx context.Context, inputURL, cookieHeader string, maxItems int, onEntry func(ScanEntry)) error {
-	pyCode := `import sys, json, re, urllib.parse, time
+	pyCode := `import sys, json, re, urllib.parse, time, gc
 from curl_cffi import requests
 
 profile_url = sys.argv[1].rstrip("/")
@@ -1585,6 +1658,12 @@ try:
                     coll_id = cid_m.group(1)
                     break
 
+        try:
+            del r, text, unescaped, chunk_c
+        except Exception:
+            pass
+        gc.collect()
+
         pv_names = [
           "__relay_internal__pv__FBReels_deprecate_short_form_video_context_gkrelayprovider",
           "__relay_internal__pv__FBReelsMediaFooter_comet_enable_reels_ads_gkrelayprovider",
@@ -1635,6 +1714,9 @@ try:
                     unescaped_resp = resp_text.replace(r"\/", "/")
 
                     if '"data":null' in resp_text and '"errors"' not in resp_text:
+                        del resp, resp_text, unescaped_resp
+                        gc.collect()
+                        cursor = ""
                         break
 
                     page_vids = []
@@ -1658,18 +1740,20 @@ try:
                             emit({"id": f"https://www.facebook.com/reel/{v}", "title": f"Facebook reel #{v}", "url": f"https://www.facebook.com/reel/{v}", "thumbnail": "", "category": "Reels"})
                         if len(vids_seen) >= max_items: break
 
-                    pi_m = re.search(r'\"page_info\":\{[^}]*\"end_cursor\":\"([^\"]+)\"', resp_text)
-                    if not pi_m:
-                        pi_m = re.search(r'\"end_cursor\":\"([^\"]+)\"', resp_text)
-                    if not pi_m:
-                        pi_m = re.search(r'\"cursor\":\"([^\"]+)\"', resp_text)
+                    pi_block = re.search(r'"page_info":\{([^}]+)\}', resp_text)
+                    pi_str = pi_block.group(1) if pi_block else ""
+                    has_next_page = '"has_next_page":true' in pi_str or '"has_next_page": true' in pi_str
+                    ec_m = re.search(r'"end_cursor":"([^"]+)"', pi_str) if pi_str else re.search(r'"end_cursor":"([^"]+)"', resp_text)
+                    del resp, resp_text, unescaped_resp
+                    gc.collect()
 
-                    if pi_m and (new_in_page > 0 or '"has_next_page":true' in resp_text or '"has_next_page": true' in resp_text):
-                        cursor = pi_m.group(1)
+                    if has_next_page and ec_m and new_in_page > 0:
+                        cursor = ec_m.group(1)
                         success = True
-                        time.sleep(0.3)
+                        time.sleep(0.05)
                         break
                     else:
+                        cursor = ""
                         break
                 except Exception:
                     continue
@@ -1677,6 +1761,13 @@ try:
                 break
 except Exception:
     pass
+
+# Free initial HTML if pagination block didn't execute
+try:
+    del r, text, unescaped
+except Exception:
+    pass
+gc.collect()
 
 # 2. /videos tab
 if len(vids_seen) < max_items:
@@ -1695,12 +1786,13 @@ if len(vids_seen) < max_items:
             except Exception:
                 emit({"id": f"https://www.facebook.com/watch/?v={v}", "title": f"Facebook video #{v}", "url": f"https://www.facebook.com/watch/?v={v}", "thumbnail": "", "category": "Videos"})
             if len(vids_seen) >= max_items: break
+        del vr, v_text
+        gc.collect()
     except Exception:
         pass
 
-# 3. Main profile timeline posts
-if len(vids_seen) < max_items:
-    time.sleep(0.5)  # Rate limit between sections
+# 3. Main profile timeline posts (only when reels/videos yielded few items)
+if len(vids_seen) < 20:
     try:
         pr = session.get(main_url, headers=headers, timeout=20)
         p_text = pr.text.replace(r"\/", "/")
@@ -1716,21 +1808,27 @@ if len(vids_seen) < max_items:
             except Exception:
                 emit({"id": f"https://www.facebook.com/watch/?v={v}", "title": f"Facebook post #{v}", "url": f"https://www.facebook.com/watch/?v={v}", "thumbnail": "", "category": "Posts"})
             if len(vids_seen) >= max_items: break
+        del pr, p_text
+        gc.collect()
     except Exception:
         pass
 
 # 4. Fallback: Try mobile M-site and additional URLs if we got fewer than 20 items
 if len(vids_seen) < 20:
-    # Determine profile identifier for additional scrapes
     profile_path = path if pid == "" else pid
 
-    # Try mobile M-site
-    mobile_urls = [
-        f"https://m.facebook.com/{path}/videos/",
-        f"https://m.facebook.com/{path}/reels/",
-        f"https://m.facebook.com/{path}/videos_by/",
-        f"https://m.facebook.com/{path}/reels_tab/",
-    ]
+    if pid == "":
+        mobile_urls = [
+            f"https://m.facebook.com/{profile_path}/videos/",
+            f"https://m.facebook.com/{profile_path}/reels/",
+            f"https://m.facebook.com/{profile_path}/videos_by/",
+            f"https://m.facebook.com/{profile_path}/reels_tab/",
+        ]
+    else:
+        mobile_urls = [
+            f"https://m.facebook.com/profile.php?id={pid}&sk=reels_tab",
+            f"https://m.facebook.com/profile.php?id={pid}&sk=videos",
+        ]
 
     for mu in mobile_urls:
         if len(vids_seen) >= max_items:
@@ -1757,7 +1855,6 @@ if len(vids_seen) < 20:
     # Try additional GraphQL queries for timeline and posts
     if len(vids_seen) < 20 and lsd:
         try:
-            # Try a different GraphQL query for general timeline content
             vars_dict2 = {"count": 50, "fetch_media_items_count": 50, "fetch_media_items_skip": 0, "scale": 1, "renderLocation": "profile-profile-container", "useDefaultActor": False, "prefetchDelay": 0, "hasCacheableVideoQueryId": False, "token": 0}
             for pv in pv_names: vars_dict2[pv] = False
             payload2 = {
@@ -1791,12 +1888,11 @@ if len(vids_seen) < 20:
     # Last resort: try fetching the profile timeline with offset-based pagination via HTML
     if len(vids_seen) < 20:
         try:
-            # Try fetching with timeline offset
             for offset in range(100, 500, 50):
                 if len(vids_seen) >= max_items:
                     break
-                time.sleep(0.3)  # Rate limit
-                offset_url = f"https://m.facebook.com/{path}/videos/?after={offset}" if pid == "" else f"https://m.facebook.com/profile.php?id={pid}&sk=videos&after={offset}"
+                time.sleep(0.3)
+                offset_url = f"https://m.facebook.com/{profile_path}/videos/?after={offset}" if pid == "" else f"https://m.facebook.com/profile.php?id={pid}&sk=videos&after={offset}"
                 or_ = session.get(offset_url, headers=headers, timeout=15)
                 if or_.status_code == 200:
                     or_text = or_.text.replace(r"\/", "/")
@@ -1857,79 +1953,110 @@ func StreamFacebookVideos(ctx context.Context, inputURL, cookies string, onEntry
 	cookieHeader := fbCookieHeader(cookies, inputURL)
 	profile := extractFbProfile(inputURL)
 	title := profile + " — Facebook Videos"
+	cacheKey := fbCacheKey(fbProfileCacheTargetKey(profile, mobileURL), cookieHeader)
+
+	if cached, cTitle, cChan, ok := getFbCachedEntries(cacheKey); ok {
+		if cTitle != "" {
+			title = cTitle
+		}
+		if cChan != "" {
+			profile = cChan
+		}
+		onMeta(title, profile, profile, "", len(cached))
+		for i, e := range cached {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			onEntry(e, i+1)
+		}
+		return nil
+	}
 
 	onMeta(title, profile, profile, "", 0)
 
 	limit := fbScrapeMaxEntries
 	visited := make(map[string]bool)
 	seen := make(map[string]bool)
+	collected := make([]ScanEntry, 0, limit)
 	count := 0
 
-	// 1. Run GraphQL & multi-category paginated scanner (reels_tab, videos, timeline posts)
-	// 2. Then run HTML mobile queue to catch any additional videos (same dedup logic).
+	// 1. Run GraphQL & multi-category paginated scanner (reels_tab, videos)
 	_ = fbStreamGraphQLAll(ctx, inputURL, cookieHeader, limit, func(e ScanEntry) {
-		if seen[e.Url] || seen[e.Id] {
+		vid := extractFbVid(e.Url)
+		if seen[vid] || seen[e.Url] || seen[e.Id] {
 			return
 		}
+		seen[vid] = true
 		seen[e.Url] = true
 		seen[e.Id] = true
 		count++
+		collected = append(collected, e)
 		onEntry(e, count)
 	})
 
-	// HTML mobile queue: finds additional videos that GraphQL may not return
-	queue := fbProfileTabs(profile, mobileURL)
-	emittedAtLeastOne := false
-	for len(queue) > 0 && count < limit && ctx.Err() == nil {
-		currentPage := queue[0]
-		queue = queue[1:]
-		if currentPage == "" || visited[currentPage] {
-			continue
-		}
-		visited[currentPage] = true
-
-		pageCtx, cancel := context.WithTimeout(ctx, fbRequestTimeout)
-		found, nextPages, loginWall, ferr := scrapeFbVideoPage(pageCtx, currentPage, cookieHeader, profile)
-		cancel()
-		if ferr != nil {
-			if emittedAtLeastOne || len(queue) > 0 {
+	// 2. HTML mobile queue fallback only if GraphQL returned 0 entries
+	if count == 0 && ctx.Err() == nil {
+		queue := fbProfileTabs(profile, mobileURL)
+		emittedAtLeastOne := false
+		pages := 0
+		for len(queue) > 0 && count < limit && pages < fbFallbackMaxPages && ctx.Err() == nil {
+			currentPage := queue[0]
+			queue = queue[1:]
+			if currentPage == "" || visited[currentPage] {
 				continue
 			}
-			return ferr
-		}
-		if loginWall {
-			if emittedAtLeastOne || len(queue) > 0 {
+			visited[currentPage] = true
+			pages++
+
+			pageCtx, cancel := context.WithTimeout(ctx, fbRequestTimeout)
+			found, nextPages, loginWall, ferr := scrapeFbVideoPage(pageCtx, currentPage, cookieHeader, profile)
+			cancel()
+			if ferr != nil {
+				if emittedAtLeastOne || len(queue) > 0 {
+					continue
+				}
+				return ferr
+			}
+			if loginWall {
+				if emittedAtLeastOne || len(queue) > 0 {
+					continue
+				}
+				return fmt.Errorf("Facebook requires authentication: the profile returned a login wall. Provide Facebook cookies (cookies.txt) to list its videos")
+			}
+
+			emitted := false
+			for _, e := range found {
+				vid := extractFbVid(e.Url)
+				if seen[vid] || seen[e.Url] || seen[e.Id] {
+					continue
+				}
+				seen[vid] = true
+				seen[e.Url] = true
+				seen[e.Id] = true
+				count++
+				emitted = true
+				emittedAtLeastOne = true
+				collected = append(collected, e)
+				onEntry(e, count)
+				if count >= limit {
+					break
+				}
+			}
+
+			if !emitted && len(found) == 0 {
 				continue
 			}
-			return fmt.Errorf("Facebook requires authentication: the profile returned a login wall. Provide Facebook cookies (cookies.txt) to list its videos")
+			for _, np := range nextPages {
+				if !visited[np] {
+					queue = append(queue, np)
+				}
+			}
+			log.Debug().Msgf("facebook scraper queue=%d, emitted=%d, total=%d", len(queue), len(found), count)
 		}
+	}
 
-		emitted := false
-		for _, e := range found {
-			vid := extractFbVid(e.Url)
-			if seen[vid] || seen[e.Url] {
-				continue
-			}
-			seen[vid] = true
-			seen[e.Url] = true
-			count++
-			emitted = true
-			emittedAtLeastOne = true
-			onEntry(e, count)
-			if count >= limit {
-				break
-			}
-		}
-
-		if !emitted && len(found) == 0 {
-			continue
-		}
-		for _, np := range nextPages {
-			if !visited[np] {
-				queue = append(queue, np)
-			}
-		}
-		log.Debug().Msgf("facebook scraper queue=%d, emitted=%d, total=%d", len(queue), len(found), count)
+	if ctx.Err() == nil && len(collected) > 0 {
+		setFbCachedEntries(cacheKey, title, profile, collected)
 	}
 
 	return nil
@@ -1939,87 +2066,119 @@ func StreamFacebookVideos(ctx context.Context, inputURL, cookies string, onEntry
 // mobile URL and profile handle. Used when share links have been resolved.
 func StreamFacebookVideosFromNormalized(ctx context.Context, normalizedURL, cookies, profileHandle string, onEntry func(ScanEntry, int), onMeta func(title, uploader, channel, thumbnail string, total int)) error {
 	cookieHeader := fbCookieHeader(cookies, normalizedURL)
-	title := profileHandle + " — Facebook Videos"
+	profile := profileHandle
+	title := profile + " — Facebook Videos"
+	cacheKey := fbCacheKey(fbProfileCacheTargetKey(profile, normalizedURL), cookieHeader)
 
-	onMeta(title, profileHandle, profileHandle, "", 0)
+	if cached, cTitle, cChan, ok := getFbCachedEntries(cacheKey); ok {
+		if cTitle != "" {
+			title = cTitle
+		}
+		if cChan != "" {
+			profile = cChan
+		}
+		onMeta(title, profile, profile, "", len(cached))
+		for i, e := range cached {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			onEntry(e, i+1)
+		}
+		return nil
+	}
+
+	onMeta(title, profile, profile, "", 0)
 
 	limit := fbScrapeMaxEntries
 	visited := make(map[string]bool)
 	seen := make(map[string]bool)
+	collected := make([]ScanEntry, 0, limit)
 	count := 0
 
 	// 1. Run GraphQL & multi-category paginated scanner
 	_ = fbStreamGraphQLAll(ctx, normalizedURL, cookieHeader, limit, func(e ScanEntry) {
-		if seen[e.Url] || seen[e.Id] {
+		vid := extractFbVid(e.Url)
+		if seen[vid] || seen[e.Url] || seen[e.Id] {
 			return
 		}
+		seen[vid] = true
 		seen[e.Url] = true
 		seen[e.Id] = true
 		count++
+		collected = append(collected, e)
 		onEntry(e, count)
 	})
 
-	// 2. HTML mobile queue: finds additional videos
-	queue := fbProfileTabs(profileHandle, normalizedURL)
-	emittedAtLeastOne := false
-	for len(queue) > 0 && count < limit && ctx.Err() == nil {
-		currentPage := queue[0]
-		queue = queue[1:]
-		if currentPage == "" || visited[currentPage] {
-			continue
-		}
-		visited[currentPage] = true
-
-		pageCtx, cancel := context.WithTimeout(ctx, fbRequestTimeout)
-		found, nextPages, loginWall, ferr := scrapeFbVideoPage(pageCtx, currentPage, cookieHeader, profileHandle)
-		cancel()
-		if ferr != nil {
-			if emittedAtLeastOne || len(queue) > 0 {
+	// 2. HTML mobile queue fallback only if GraphQL returned 0 entries
+	if count == 0 && ctx.Err() == nil {
+		queue := fbProfileTabs(profile, normalizedURL)
+		emittedAtLeastOne := false
+		pages := 0
+		for len(queue) > 0 && count < limit && pages < fbFallbackMaxPages && ctx.Err() == nil {
+			currentPage := queue[0]
+			queue = queue[1:]
+			if currentPage == "" || visited[currentPage] {
 				continue
 			}
-			return ferr
-		}
-		if loginWall {
-			if emittedAtLeastOne || len(queue) > 0 {
+			visited[currentPage] = true
+			pages++
+
+			pageCtx, cancel := context.WithTimeout(ctx, fbRequestTimeout)
+			found, nextPages, loginWall, ferr := scrapeFbVideoPage(pageCtx, currentPage, cookieHeader, profile)
+			cancel()
+			if ferr != nil {
+				if emittedAtLeastOne || len(queue) > 0 {
+					continue
+				}
+				return ferr
+			}
+			if loginWall {
+				if emittedAtLeastOne || len(queue) > 0 {
+					continue
+				}
+				return fmt.Errorf("Facebook requires authentication: the profile returned a login wall. Provide Facebook cookies (cookies.txt) to list its videos")
+			}
+
+			emitted := false
+			for _, e := range found {
+				vid := extractFbVid(e.Url)
+				if seen[vid] || seen[e.Url] || seen[e.Id] {
+					continue
+				}
+				seen[vid] = true
+				seen[e.Url] = true
+				seen[e.Id] = true
+				count++
+				emitted = true
+				emittedAtLeastOne = true
+				collected = append(collected, e)
+				onEntry(e, count)
+				if count >= limit {
+					break
+				}
+			}
+
+			if !emitted && len(found) == 0 {
 				continue
 			}
-			return fmt.Errorf("Facebook requires authentication: the profile returned a login wall. Provide Facebook cookies (cookies.txt) to list its videos")
+			for _, np := range nextPages {
+				if !visited[np] {
+					queue = append(queue, np)
+				}
+			}
+			log.Debug().Msgf("facebook scraper queue=%d, emitted=%d, total=%d", len(queue), len(found), count)
 		}
+	}
 
-		emitted := false
-		for _, e := range found {
-			vid := extractFbVid(e.Url)
-			if seen[vid] || seen[e.Url] {
-				continue
-			}
-			seen[vid] = true
-			seen[e.Url] = true
-			count++
-			emitted = true
-			emittedAtLeastOne = true
-			onEntry(e, count)
-			if count >= limit {
-				break
-			}
-		}
-
-		if !emitted && len(found) == 0 {
-			continue
-		}
-		for _, np := range nextPages {
-			if !visited[np] {
-				queue = append(queue, np)
-			}
-		}
-		log.Debug().Msgf("facebook scraper queue=%d, emitted=%d, total=%d", len(queue), len(found), count)
+	if ctx.Err() == nil && len(collected) > 0 {
+		setFbCachedEntries(cacheKey, title, profile, collected)
 	}
 
 	return nil
 }
 
-// fbProfileTabs returns the initial list of feed URLs the streaming scraper
-// should walk for a profile. It includes mobile and desktop tabs (reels, videos, posts)
-// so we pick up reels + posts alongside regular videos.
+// fbProfileTabs returns the initial list of feed URLs the fallback HTML scraper
+// should walk for a profile when GraphQL returns no items.
 func fbProfileTabs(profile, mobileURL string) []string {
 	tabs := []string{mobileURL}
 
@@ -2033,78 +2192,20 @@ func fbProfileTabs(profile, mobileURL string) []string {
 			id = profile
 		}
 		tabs = append(tabs,
-			// Desktop URL variations
 			"https://www.facebook.com/profile.php?id="+id+"&sk=reels_tab",
 			"https://www.facebook.com/profile.php?id="+id+"&sk=videos",
-			"https://www.facebook.com/profile.php?id="+id+"&sk=videos_by",
-			"https://www.facebook.com/profile.php?id="+id+"&sk=videos_tagged",
-			"https://www.facebook.com/profile.php?id="+id+"&sk=photos_by",
-			"https://www.facebook.com/profile.php?id="+id,
-			// Mobile M-site variations
-			"https://m.facebook.com/profile.php?id="+id,
 			"https://m.facebook.com/profile.php?id="+id+"&sk=reels_tab",
 			"https://m.facebook.com/profile.php?id="+id+"&sk=videos",
-			"https://m.facebook.com/profile.php?id="+id+"&sk=videos_by",
-			"https://m.facebook.com/profile.php?id="+id+"&sk=posts",
-			"https://m.facebook.com/profile.php?id="+id+"&sk=photos_by",
-			// Profile path variations (URL-encoded)
-			"https://www.facebook.com/"+id+"/reels_tab/",
-			"https://www.facebook.com/"+id+"/reels_tab",
-			"https://www.facebook.com/"+id+"/reels/",
-			"https://www.facebook.com/"+id+"/reels",
-			"https://www.facebook.com/"+id+"/videos/",
-			"https://www.facebook.com/"+id+"/videos",
-			"https://www.facebook.com/"+id+"/videos_by/",
-			"https://www.facebook.com/"+id+"/videos_by",
-			"https://www.facebook.com/"+id+"/videos_tagged/",
-			"https://www.facebook.com/"+id+"/videos_tagged",
-			"https://www.facebook.com/"+id+"/posts/",
-			"https://www.facebook.com/"+id+"/posts",
-			"https://m.facebook.com/"+id+"/videos/",
-			"https://m.facebook.com/"+id+"/videos",
-			"https://m.facebook.com/"+id+"/reels/",
-			"https://m.facebook.com/"+id+"/reels",
-			"https://m.facebook.com/"+id+"/posts/",
-			"https://m.facebook.com/"+id+"?v=timeline",
+			"https://m.facebook.com/profile.php?id="+id,
 		)
 	} else {
-		profileEnc := url.PathEscape(profile)
-		if profileEnc == "" {
-			profileEnc = profile
-		}
-
 		desktopVideos := strings.Replace(mobileURL, "m.facebook.com", "www.facebook.com", 1)
 		tabs = append(tabs,
-			// Desktop URL variations
 			"https://www.facebook.com/"+profile+"/reels_tab/",
-			"https://www.facebook.com/"+profile+"/reels_tab",
-			"https://www.facebook.com/"+profile+"/reels/",
-			"https://www.facebook.com/"+profile+"/reels",
 			"https://www.facebook.com/"+profile+"/videos/",
-			"https://www.facebook.com/"+profile+"/videos",
-			"https://www.facebook.com/"+profile+"/videos_by/",
-			"https://www.facebook.com/"+profile+"/videos_by",
-			"https://www.facebook.com/"+profile+"/videos_tagged/",
-			"https://www.facebook.com/"+profile+"/videos_tagged",
-			"https://www.facebook.com/"+profile+"/posts/",
-			"https://www.facebook.com/"+profile+"/posts",
-			// Mobile M-site variations
-			"https://m.facebook.com/"+profile+"/videos_by/",
-			"https://m.facebook.com/"+profile+"/videos_by",
 			"https://m.facebook.com/"+profile+"/reels/",
-			"https://m.facebook.com/"+profile+"/reels",
 			"https://m.facebook.com/"+profile+"/videos/",
-			"https://m.facebook.com/"+profile+"/videos",
-			"https://m.facebook.com/"+profile+"/posts/",
-			"https://m.facebook.com/"+profile+"/posts",
-			"https://m.facebook.com/"+profile+"?v=timeline",
 			"https://m.facebook.com/"+profile,
-			// URL-encoded variations
-			"https://www.facebook.com/"+profileEnc+"/videos/",
-			"https://www.facebook.com/"+profileEnc+"/reels/",
-			"https://www.facebook.com/"+profileEnc+"/posts/",
-			"https://m.facebook.com/"+profileEnc+"/videos/",
-			"https://m.facebook.com/"+profileEnc+"/reels/",
 			desktopVideos,
 		)
 	}
@@ -2137,7 +2238,7 @@ func scrapeFbAll(ctx context.Context, firstURL, cookieHeader, profile string, ma
 	pages := 0
 
 	for len(entries) < maxCount && ctx.Err() == nil {
-		if pages >= fbScrapeMaxPages {
+		if pages >= fbFallbackMaxPages {
 			break
 		}
 		if len(queue) == 0 {

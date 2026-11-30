@@ -340,6 +340,72 @@ export async function scanMediaUrl(
   return res.json();
 }
 
+export interface StreamScanCallbacks {
+  onMeta?: (meta: {
+    title?: string;
+    uploader?: string;
+    channel?: string;
+    thumbnail?: string;
+    total?: number;
+  }) => void;
+  onItem?: (entry: any, count: number) => void;
+  onDone?: (error?: string) => void;
+}
+
+export async function streamScanMediaUrl(
+  url: string,
+  callbacks: StreamScanCallbacks,
+  signal?: AbortSignal
+): Promise<void> {
+  const cookies = getSavedCookies();
+  const res = await fetch(
+    `${BASE_API}/api/scan/stream?url=${encodeURIComponent(url)}`,
+    {
+      headers: cookies ? { 'X-Cookies': cookies } : undefined,
+      signal,
+    }
+  );
+  if (!res.ok) throw new Error(`Failed to stream scan (HTTP ${res.status})`);
+
+  const reader = res.body?.getReader();
+  if (!reader) throw new Error('Streaming response unavailable');
+
+  const decoder = new TextDecoder();
+  let buffer = '';
+  const handleLine = (rawLine: string) => {
+    const line = rawLine.trim();
+    if (!line.startsWith('data:')) return;
+    const payload = line.slice(5).trim();
+    if (!payload) return;
+    try {
+      const evt = JSON.parse(payload);
+      if (evt.type === 'meta') {
+        callbacks.onMeta?.(evt);
+      } else if (evt.type === 'item' && evt.entry) {
+        callbacks.onItem?.(evt.entry, Number(evt.count || 0));
+      } else if (evt.type === 'done') {
+        callbacks.onDone?.(evt.error);
+      }
+    } catch {
+      // Ignore malformed SSE chunks.
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop() ?? '';
+    for (const rawLine of lines) {
+      handleLine(rawLine);
+    }
+  }
+  if (buffer.trim()) {
+    handleLine(buffer);
+  }
+}
+
 export interface ChromiumStatus {
   available: boolean;
   binaryPath?: string;
