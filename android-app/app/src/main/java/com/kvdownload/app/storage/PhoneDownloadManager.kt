@@ -1,11 +1,15 @@
 package com.kvdownload.app.storage
 
+import android.app.Activity
+import android.content.ClipData
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.kvdownload.app.api.AV01Resolver
@@ -21,8 +25,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -59,6 +66,9 @@ class PhoneDownloadManager(private val context: Context) {
 
     private val _savedFiles = MutableStateFlow<List<SavedPhoneFile>>(loadSavedCatalog())
     val savedFiles: StateFlow<List<SavedPhoneFile>> = _savedFiles.asStateFlow()
+
+    private val _completedDownloads = MutableSharedFlow<SavedPhoneFile>(extraBufferCapacity = 32)
+    val completedDownloads: SharedFlow<SavedPhoneFile> = _completedDownloads.asSharedFlow()
 
     private val _autoSaveEnabled = MutableStateFlow(prefs.getBoolean(KEY_AUTO_SAVE, false))
     val autoSaveEnabled: StateFlow<Boolean> = _autoSaveEnabled.asStateFlow()
@@ -1137,6 +1147,77 @@ class PhoneDownloadManager(private val context: Context) {
         }
     }
 
+    fun findSavedByIds(ids: List<String>): List<SavedPhoneFile> {
+        if (ids.isEmpty()) return emptyList()
+        val idSet = ids.toSet()
+        return _savedFiles.value.filter { it.id in idSet }
+    }
+
+    /** Resolves a shareable content:// URI (via FileProvider for Private Vault files). */
+    fun resolveShareableUri(record: SavedPhoneFile): Uri? {
+        val parsed = runCatching { Uri.parse(record.contentUri) }.getOrNull() ?: return null
+        if (parsed.scheme == "content") return parsed
+        val file = parsed.path?.let { File(it) } ?: return null
+        if (!file.exists()) return null
+        return runCatching {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        }.getOrNull()
+    }
+
+    fun buildShareIntent(record: SavedPhoneFile): Intent? {
+        val uri = resolveShareableUri(record) ?: return null
+        val mime = computeSharedMimeType(listOf(record))
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TITLE, record.title)
+            clipData = ClipData.newRawUri(record.fileName, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        return Intent.createChooser(sendIntent, "Share ${record.title}")
+    }
+
+    fun buildShareMultipleIntent(records: List<SavedPhoneFile>): Intent? {
+        val resolved = records.mapNotNull { record ->
+            resolveShareableUri(record)?.let { uri -> record to uri }
+        }
+        if (resolved.isEmpty()) return null
+        if (resolved.size == 1) return buildShareIntent(resolved.first().first)
+
+        val uris = ArrayList<Uri>(resolved.size)
+        var clip: ClipData? = null
+        resolved.forEach { (record, uri) ->
+            uris.add(uri)
+            val item = ClipData.Item(uri)
+            clip = clip?.also { it.addItem(item) } ?: ClipData.newRawUri(record.fileName, uri)
+        }
+        val mime = computeSharedMimeType(resolved.map { it.first })
+        val sendIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+            type = mime
+            putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            clipData = clip
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        return Intent.createChooser(sendIntent, "Share ${resolved.size} files")
+    }
+
+    fun shareSavedFile(record: SavedPhoneFile, launcherContext: Context = context): Boolean =
+        launchShareIntent(buildShareIntent(record), launcherContext)
+
+    fun shareSavedFiles(records: List<SavedPhoneFile>, launcherContext: Context = context): Boolean =
+        launchShareIntent(buildShareMultipleIntent(records), launcherContext)
+
+    private fun launchShareIntent(chooserIntent: Intent?, launcherContext: Context): Boolean {
+        val intent = chooserIntent ?: return false
+        if (launcherContext !is Activity) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching {
+            launcherContext.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
+
     private fun addSavedRecord(record: SavedPhoneFile) {
         _savedFiles.update { current ->
             val updated = listOf(record) + current.filterNot {
@@ -1146,6 +1227,7 @@ class PhoneDownloadManager(private val context: Context) {
             persistCatalog(updated)
             updated
         }
+        _completedDownloads.tryEmit(record)
     }
 
     private fun loadSavedCatalog(): List<SavedPhoneFile> {
@@ -1300,6 +1382,25 @@ class PhoneDownloadManager(private val context: Context) {
                     lower.endsWith(".webp") || lower.endsWith(".gif") -> "image"
                 lower.endsWith(".zip") -> "archive"
                 else -> "video"
+            }
+        }
+
+        internal fun computeSharedMimeType(records: List<SavedPhoneFile>): String {
+            if (records.isEmpty()) return "*/*"
+            if (records.size == 1) {
+                val single = records.first()
+                return single.mimeType.takeIf { it.contains("/") }
+                    ?: resolveMimeType(single.fileName, single.category)
+            }
+            val mimes = records.map { record ->
+                record.mimeType.takeIf { it.contains("/") }
+                    ?: resolveMimeType(record.fileName, record.category)
+            }
+            val prefixes = mimes.map { it.substringBefore('/') }.distinct()
+            return if (prefixes.size == 1 && prefixes.first() in setOf("video", "image", "audio")) {
+                "${prefixes.first()}/*"
+            } else {
+                "*/*"
             }
         }
 

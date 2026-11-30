@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.PlaylistAddCheck
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -81,6 +82,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -1362,6 +1364,7 @@ private fun TaskCardView(
     onShowMessage: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val palette = LocalAstryxPalette.current
     val isCompleted = task.status == "completed"
     val isDownloading = task.status == "downloading"
@@ -1397,6 +1400,13 @@ private fun TaskCardView(
                 onSaveToPhone = {
                     phoneDownloadManager.saveTaskToPhone(task)
                     onShowMessage("Saving to phone storage...")
+                },
+                onShare = savedRecord?.let { rec ->
+                    {
+                        if (!phoneDownloadManager.shareSavedFile(rec, context)) {
+                            onShowMessage("Unable to share \"${rec.title}\"")
+                        }
+                    }
                 }
             )
         )
@@ -1509,6 +1519,16 @@ private fun TaskCardView(
                             ) {
                                 Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(15.dp), tint = palette.success)
                                 Text("Private", modifier = Modifier.padding(start = 4.dp))
+                            }
+                            IconButton(
+                                onClick = {
+                                    if (!phoneDownloadManager.shareSavedFile(savedRecord, context)) {
+                                        onShowMessage("Unable to share \"${savedRecord.title}\"")
+                                    }
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(Icons.Default.Share, contentDescription = "Share", tint = palette.accentText, modifier = Modifier.size(18.dp))
                             }
                         } else {
                             OutlinedButton(

@@ -37,6 +37,7 @@ class DownloadForegroundService : Service() {
     private var wifiLock: WifiManager.WifiLock? = null
     private var completedInRun = 0
     private var lastCompletedSnapshotKeys = emptySet<String>()
+    private val completedFileIdsInRun = mutableListOf<String>()
 
     override fun onCreate() {
         super.onCreate()
@@ -101,6 +102,13 @@ class DownloadForegroundService : Service() {
         observerJob?.cancel()
         val manager = PhoneDownloadManager.getInstance(applicationContext)
         observerJob = serviceScope.launch {
+            launch {
+                manager.completedDownloads.collect { saved ->
+                    if (saved.id !in completedFileIdsInRun) {
+                        completedFileIdsInRun.add(saved.id)
+                    }
+                }
+            }
             manager.transfers.collect { map ->
                 val doneKeys = map.filterValues { it.isCompleted }.keys
                 val newlyDone = (doneKeys - lastCompletedSnapshotKeys).size
@@ -126,10 +134,19 @@ class DownloadForegroundService : Service() {
     private fun stopServiceCleanly(postDoneSummary: Boolean) {
         val countDone = completedInRun
         completedInRun = 0
+        val completedIds = completedFileIdsInRun.toList().ifEmpty {
+            if (countDone > 0) {
+                PhoneDownloadManager.getInstance(applicationContext)
+                    .savedFiles.value.take(countDone).map { it.id }
+            } else {
+                emptyList()
+            }
+        }
+        completedFileIdsInRun.clear()
         releaseLocks()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         if (postDoneSummary && countDone > 0) {
-            postCompletionNotification(countDone)
+            postCompletionNotification(countDone, completedIds)
         }
         stopSelf()
     }
@@ -234,7 +251,7 @@ class DownloadForegroundService : Service() {
             .build()
     }
 
-    private fun postCompletionNotification(doneCount: Int) {
+    private fun postCompletionNotification(doneCount: Int, completedIds: List<String>) {
         val openIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -244,15 +261,32 @@ class DownloadForegroundService : Service() {
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val notif = NotificationCompat.Builder(this, CHANNEL_DONE)
+        val builder = NotificationCompat.Builder(this, CHANNEL_DONE)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle("Saved $doneCount file${if (doneCount == 1) "" else "s"} to Private Vault")
-            .setContentText("Tap KV Download to play or manage your private files.")
+            .setContentText("Tap KV Download to play, share, or manage your private files.")
             .setContentIntent(openPi)
             .setAutoCancel(true)
-            .build()
+        if (completedIds.isNotEmpty()) {
+            val shareIntent = Intent(this, MainActivity::class.java).apply {
+                action = ACTION_SHARE_VAULT_FILES
+                putStringArrayListExtra(EXTRA_SHARE_FILE_IDS, ArrayList(completedIds))
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val sharePi = PendingIntent.getActivity(
+                this,
+                104,
+                shareIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(
+                android.R.drawable.ic_menu_share,
+                if (completedIds.size == 1) "Share File" else "Share (${completedIds.size})",
+                sharePi
+            )
+        }
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-        runCatching { nm?.notify(DONE_NOTIF_ID, notif) }
+        runCatching { nm?.notify(DONE_NOTIF_ID, builder.build()) }
     }
 
     companion object {
@@ -262,6 +296,8 @@ class DownloadForegroundService : Service() {
         private const val DONE_NOTIF_ID = 4702
         const val ACTION_SYNC = "com.kvdownload.app.action.SYNC_DOWNLOADS"
         const val ACTION_CANCEL_ALL = "com.kvdownload.app.action.CANCEL_ALL_DOWNLOADS"
+        const val ACTION_SHARE_VAULT_FILES = "com.kvdownload.app.action.SHARE_VAULT_FILES"
+        const val EXTRA_SHARE_FILE_IDS = "share_file_ids"
 
         fun ensureChannels(context: Context) {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -70,6 +71,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -97,6 +99,7 @@ fun MediaGalleryScreen(
     onShowMessage: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val windowState = LocalWindowState.current
     val palette = LocalAstryxPalette.current
     val savedFiles by phoneDownloadManager.savedFiles.collectAsState()
@@ -192,6 +195,12 @@ fun MediaGalleryScreen(
         }
     }
 
+    fun shareVaultFiles(files: List<SavedPhoneFile>, label: String) {
+        if (!phoneDownloadManager.shareSavedFiles(files, context)) {
+            onShowMessage("Unable to share \"$label\"")
+        }
+    }
+
     fun playServerItem(item: GalleryItem) {
         val saved = phoneDownloadManager.findSavedForGallery(item.path)
         val kind = when (item.type) {
@@ -213,6 +222,9 @@ fun MediaGalleryScreen(
                 onSaveToPhone = {
                     phoneDownloadManager.saveGalleryItemToPhone(item)
                     onShowMessage("Saving to phone storage...")
+                },
+                onShare = saved?.let { savedFile ->
+                    { shareVaultFiles(listOf(savedFile), savedFile.title) }
                 }
             )
         )
@@ -232,7 +244,8 @@ fun MediaGalleryScreen(
                 thumbnailUrl = file.thumbnailUri ?: if (kind == MediaKind.IMAGE) file.contentUri else null,
                 primaryUrl = file.contentUri,
                 kind = kind,
-                isLocalUri = true
+                isLocalUri = true,
+                onShare = { shareVaultFiles(listOf(file), file.title) }
             )
         )
     }
@@ -503,6 +516,7 @@ fun MediaGalleryScreen(
                                     onShowMessage("Saving \"${item.displayTitle()}\" to Private App Vault")
                                 },
                                 onOpenSaved = { saved -> playPhoneFile(saved) },
+                                onShareSaved = { saved -> shareVaultFiles(listOf(saved), saved.title) },
                                 onDelete = { pendingDeleteServer = item }
                             )
                         }
@@ -519,6 +533,7 @@ fun MediaGalleryScreen(
                                 onShowMessage("Saving \"${item.displayTitle()}\" to Private App Vault")
                             },
                             onOpenSaved = { saved -> playPhoneFile(saved) },
+                            onShareSaved = { saved -> shareVaultFiles(listOf(saved), saved.title) },
                             onDelete = { pendingDeleteServer = item }
                         )
                     }
@@ -562,7 +577,7 @@ fun MediaGalleryScreen(
 
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Text(
-                        text = "Private vault: ${phoneDownloadManager.vaultLocationHint()}\nAndroid hides this app-only folder from file managers and other apps — browse, play and delete it here.",
+                        text = "Private vault: ${phoneDownloadManager.vaultLocationHint()}\nAndroid hides this app-only folder from file managers and other apps — browse, play, share and delete it here.",
                         style = MaterialTheme.typography.labelSmall,
                         color = palette.textSecondary
                     )
@@ -584,6 +599,7 @@ fun MediaGalleryScreen(
                                 title = folderTitle,
                                 count = sectionFiles.size,
                                 onSaveZip = null,
+                                onShareFolder = { shareVaultFiles(sectionFiles, folderTitle) },
                                 onDeleteFolder = { pendingDeleteFolder = folderTitle to sectionFiles }
                             )
                         }
@@ -591,6 +607,7 @@ fun MediaGalleryScreen(
                             PhoneSavedItemCard(
                                 file = file,
                                 onPlay = { playPhoneFile(file) },
+                                onShare = { shareVaultFiles(listOf(file), file.title) },
                                 onDelete = { pendingDeletePhone = file }
                             )
                         }
@@ -600,6 +617,7 @@ fun MediaGalleryScreen(
                         PhoneSavedItemCard(
                             file = file,
                             onPlay = { playPhoneFile(file) },
+                            onShare = { shareVaultFiles(listOf(file), file.title) },
                             onDelete = { pendingDeletePhone = file }
                         )
                     }
@@ -752,6 +770,7 @@ private fun FolderSectionHeader(
     title: String,
     count: Int,
     onSaveZip: (() -> Unit)?,
+    onShareFolder: (() -> Unit)? = null,
     onDeleteFolder: (() -> Unit)? = null
 ) {
     val palette = LocalAstryxPalette.current
@@ -776,6 +795,12 @@ private fun FolderSectionHeader(
                     Text("ZIP", modifier = Modifier.padding(start = 4.dp))
                 }
             }
+            if (onShareFolder != null) {
+                TextButton(onClick = onShareFolder) {
+                    Icon(Icons.Default.Share, contentDescription = null, tint = palette.accentText, modifier = Modifier.size(16.dp))
+                    Text("Share", color = palette.accentText, modifier = Modifier.padding(start = 4.dp))
+                }
+            }
             if (onDeleteFolder != null) {
                 TextButton(onClick = onDeleteFolder) {
                     Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = palette.error, modifier = Modifier.size(16.dp))
@@ -795,6 +820,7 @@ private fun ServerGalleryItemCard(
     onPlay: () -> Unit,
     onSaveToPhone: () -> Unit,
     onOpenSaved: (SavedPhoneFile) -> Unit,
+    onShareSaved: (SavedPhoneFile) -> Unit,
     onDelete: () -> Unit
 ) {
     val palette = LocalAstryxPalette.current
@@ -870,8 +896,15 @@ private fun ServerGalleryItemCard(
                 }
             }
 
-            IconButton(onClick = onDelete) {
-                Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = palette.error)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (savedOnPhone != null) {
+                    IconButton(onClick = { onShareSaved(savedOnPhone) }) {
+                        Icon(Icons.Default.Share, contentDescription = "Share", tint = palette.accentText)
+                    }
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = palette.error)
+                }
             }
         }
     }
@@ -881,6 +914,7 @@ private fun ServerGalleryItemCard(
 private fun PhoneSavedItemCard(
     file: SavedPhoneFile,
     onPlay: () -> Unit,
+    onShare: () -> Unit,
     onDelete: () -> Unit
 ) {
     val palette = LocalAstryxPalette.current
@@ -941,6 +975,13 @@ private fun PhoneSavedItemCard(
                     }
                 } else {
                     AstryxStatusBadge("APP VAULT ONLY", AstryxTone.Neutral)
+                }
+                OutlinedButton(
+                    onClick = onShare,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text("Share", modifier = Modifier.padding(start = 4.dp))
                 }
             }
             IconButton(onClick = onDelete) {

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.SaveAlt
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ZoomOutMap
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -176,10 +177,18 @@ fun PhotoLightboxOverlay(controller: AppPlayerController) {
                     color = Color.White.copy(alpha = 0.78f)
                 )
                 Spacer(Modifier.size(8.dp))
-                if (active.onSaveToPhone != null && !active.isLocalUri) {
-                    FilledTonalButton(onClick = active.onSaveToPhone) {
-                        Icon(Icons.Default.SaveAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text("Save to Phone", modifier = Modifier.padding(start = 6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (active.onSaveToPhone != null && !active.isLocalUri) {
+                        FilledTonalButton(onClick = active.onSaveToPhone) {
+                            Icon(Icons.Default.SaveAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text("Save to Phone", modifier = Modifier.padding(start = 6.dp))
+                        }
+                    }
+                    if (active.onShare != null) {
+                        FilledTonalButton(onClick = active.onShare) {
+                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text("Share", modifier = Modifier.padding(start = 6.dp))
+                        }
                     }
                 }
             }

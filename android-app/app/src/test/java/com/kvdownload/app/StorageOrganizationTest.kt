@@ -1,6 +1,7 @@
 package com.kvdownload.app
 
 import com.kvdownload.app.api.RetrofitClient
+import com.kvdownload.app.api.SavedPhoneFile
 import com.kvdownload.app.storage.ParallelRangeDownloader
 import com.kvdownload.app.storage.PhoneDownloadManager
 import org.junit.Assert.assertEquals
@@ -63,5 +64,34 @@ class StorageOrganizationTest {
             assertEquals(medium[i - 1].endInclusive + 1L, medium[i].start)
         }
         assertEquals(50_000_000L, medium.sumOf { it.size })
+    }
+
+    @Test
+    fun computeSharedMimeTypeResolvesSingleMultiAndMixed() {
+        fun sample(id: String, name: String, category: String, mime: String) = SavedPhoneFile(
+            id = id,
+            fileName = name,
+            title = id,
+            category = category,
+            mimeType = mime,
+            sizeBytes = 1024L,
+            savedAt = 1L,
+            contentUri = "file:///private_vault/$name",
+            relativePath = "Movies/KV Download/General/$name"
+        )
+
+        val video1 = sample("v1", "clip1.mp4", "video", "video/mp4")
+        val video2 = sample("v2", "clip2.webm", "video", "video/webm")
+        val photo1 = sample("p1", "pic1.jpg", "photo", "image/jpeg")
+        val photo2 = sample("p2", "pic2.png", "photo", "image/png")
+        val audio1 = sample("a1", "track1.mp3", "audio", "audio/mpeg")
+        val audio2 = sample("a2", "track2.m4a", "audio", "audio/mp4")
+
+        assertEquals("*/*", PhoneDownloadManager.computeSharedMimeType(emptyList()))
+        assertEquals("video/mp4", PhoneDownloadManager.computeSharedMimeType(listOf(video1)))
+        assertEquals("video/*", PhoneDownloadManager.computeSharedMimeType(listOf(video1, video2)))
+        assertEquals("image/*", PhoneDownloadManager.computeSharedMimeType(listOf(photo1, photo2)))
+        assertEquals("audio/*", PhoneDownloadManager.computeSharedMimeType(listOf(audio1, audio2)))
+        assertEquals("*/*", PhoneDownloadManager.computeSharedMimeType(listOf(video1, photo1)))
     }
 }

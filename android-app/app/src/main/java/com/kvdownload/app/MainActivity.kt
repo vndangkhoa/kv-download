@@ -51,8 +51,10 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -99,12 +101,14 @@ import com.kvdownload.app.ui.screens.MediaGalleryScreen
 import com.kvdownload.app.ui.screens.SettingsScreen
 import com.kvdownload.app.ui.theme.KVDownloadTheme
 import com.kvdownload.app.ui.theme.LocalAstryxPalette
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val sharedUrlState = mutableStateOf<String?>(null)
+    private val pendingShareIdsState = mutableStateOf<List<String>>(emptyList())
     private val isInPipModeState = mutableStateOf(false)
     private var attachedController: AppPlayerController? = null
 
@@ -131,6 +135,7 @@ class MainActivity : ComponentActivity() {
                 PhoneDownloadManager.getInstance(context.applicationContext)
             }
             val incomingUrl by sharedUrlState
+            val pendingShareIds by pendingShareIdsState
             val isInPipMode by isInPipModeState
 
             ProvideWindowState(activity = this@MainActivity) {
@@ -150,6 +155,8 @@ class MainActivity : ComponentActivity() {
                         },
                         initialSharedUrl = incomingUrl,
                         onSharedUrlConsumed = { sharedUrlState.value = null },
+                        pendingShareIds = pendingShareIds,
+                        onPendingShareConsumed = { pendingShareIdsState.value = emptyList() },
                         phoneDownloadManager = phoneDownloadManager,
                         isInPipMode = isInPipMode,
                         onAttachController = { attachedController = it }
@@ -194,6 +201,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
+        if (intent?.action == DownloadForegroundService.ACTION_SHARE_VAULT_FILES) {
+            val ids = intent.getStringArrayListExtra(DownloadForegroundService.EXTRA_SHARE_FILE_IDS)
+                ?.filter { it.isNotBlank() }
+                .orEmpty()
+            if (ids.isNotEmpty()) {
+                pendingShareIdsState.value = ids
+            }
+            return
+        }
         if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim() ?: return
             val urlMatch = Regex("""https?://\S+""").find(sharedText)?.value ?: sharedText
@@ -224,6 +240,8 @@ private fun KVDownloadApp(
     onThemeModeChanged: (String) -> Unit,
     initialSharedUrl: String?,
     onSharedUrlConsumed: () -> Unit,
+    pendingShareIds: List<String>,
+    onPendingShareConsumed: () -> Unit,
     phoneDownloadManager: PhoneDownloadManager,
     isInPipMode: Boolean,
     onAttachController: (AppPlayerController) -> Unit
@@ -279,6 +297,36 @@ private fun KVDownloadApp(
     LaunchedEffect(initialSharedUrl) {
         if (!initialSharedUrl.isNullOrBlank()) {
             activeTab = "queue"
+        }
+    }
+
+    LaunchedEffect(pendingShareIds) {
+        if (pendingShareIds.isNotEmpty()) {
+            val idsToShare = pendingShareIds
+            onPendingShareConsumed()
+            val records = phoneDownloadManager.findSavedByIds(idsToShare)
+            if (records.isEmpty() || !phoneDownloadManager.shareSavedFiles(records, context)) {
+                snackbarHostState.showSnackbar("Unable to share downloaded Vault file(s)")
+            }
+        }
+    }
+
+    LaunchedEffect(phoneDownloadManager) {
+        var snackbarJob: Job? = null
+        phoneDownloadManager.completedDownloads.collect { saved ->
+            snackbarJob?.cancel()
+            snackbarJob = launch {
+                val result = snackbarHostState.showSnackbar(
+                    message = "Saved \"${saved.title}\" to Private Vault",
+                    actionLabel = "Share",
+                    duration = SnackbarDuration.Long
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    if (!phoneDownloadManager.shareSavedFile(saved, context)) {
+                        snackbarHostState.showSnackbar("Unable to share \"${saved.title}\"")
+                    }
+                }
+            }
         }
     }
 
@@ -346,6 +394,13 @@ private fun KVDownloadApp(
                     onSaveToPhone = {
                         phoneDownloadManager.saveTaskToPhone(t)
                         scope.launch { snackbarHostState.showSnackbar("Saving \"${t.displayTitle()}\" to phone...") }
+                    },
+                    onShare = saved?.let { savedFile ->
+                        {
+                            if (!phoneDownloadManager.shareSavedFile(savedFile, context)) {
+                                scope.launch { snackbarHostState.showSnackbar("Unable to share \"${savedFile.title}\"") }
+                            }
+                        }
                     }
                 )
             }

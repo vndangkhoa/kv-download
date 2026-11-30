@@ -60,7 +60,8 @@ data class MediaPlayRequest(
     val referer: String? = null,
     val headers: Map<String, String> = emptyMap(),
     val variants: List<StreamVariant> = emptyList(),
-    val onSaveToPhone: (() -> Unit)? = null
+    val onSaveToPhone: (() -> Unit)? = null,
+    val onShare: (() -> Unit)? = null
 )
 
 @OptIn(UnstableApi::class)

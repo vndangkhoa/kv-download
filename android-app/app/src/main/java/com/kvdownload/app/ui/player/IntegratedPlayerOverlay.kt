@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SaveAlt
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
@@ -510,6 +511,7 @@ fun IntegratedPlayerOverlay(
                             selectedQualityLabel = selectedVariant?.label,
                             onSelectVariant = { controller.selectVariant(it) },
                             onSaveToPhone = active.onSaveToPhone,
+                            onShare = active.onShare,
                             onFullscreen = { controller.setFullscreen(true) },
                             onMinimize = { controller.minimizeToMiniPlayer() },
                             onClose = { controller.close() }
@@ -553,6 +555,7 @@ fun IntegratedPlayerOverlay(
                                 selectedQualityLabel = selectedVariant?.label,
                                 onSelectVariant = { controller.selectVariant(it) },
                                 onSaveToPhone = active.onSaveToPhone,
+                                onShare = active.onShare,
                                 onFullscreen = { controller.setFullscreen(true) },
                                 onMinimize = { controller.minimizeToMiniPlayer() },
                                 onClose = { controller.close() }
@@ -1026,6 +1029,12 @@ private fun TabletopControlDeck(
                         Text("Save to Phone", modifier = Modifier.padding(start = 4.dp))
                     }
                 }
+                if (active.onShare != null) {
+                    OutlinedButton(onClick = active.onShare) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Text("Share", modifier = Modifier.padding(start = 4.dp))
+                    }
+                }
             }
         }
     }
@@ -1037,6 +1046,7 @@ private fun PlayerDetailsCard(
     selectedQualityLabel: String?,
     onSelectVariant: (com.kvdownload.app.api.StreamVariant) -> Unit,
     onSaveToPhone: (() -> Unit)?,
+    onShare: (() -> Unit)?,
     onFullscreen: () -> Unit,
     onMinimize: () -> Unit,
     onClose: () -> Unit
@@ -1112,6 +1122,12 @@ private fun PlayerDetailsCard(
                 OutlinedButton(onClick = onSaveToPhone) {
                     Icon(Icons.Default.SaveAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                     Text("Save to Phone", modifier = Modifier.padding(start = 6.dp))
+                }
+            }
+            if (onShare != null) {
+                OutlinedButton(onClick = onShare) {
+                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Text("Share", modifier = Modifier.padding(start = 6.dp))
                 }
             }
             OutlinedButton(onClick = onMinimize) {
