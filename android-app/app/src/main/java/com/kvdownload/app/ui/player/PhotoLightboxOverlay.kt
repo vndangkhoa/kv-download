@@ -1,7 +1,9 @@
 package com.kvdownload.app.ui.player
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -11,19 +13,21 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.ZoomOutMap
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -34,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -44,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.kvdownload.app.player.AppPlayerController
+import com.kvdownload.app.ui.theme.tabular
 
 @Composable
 fun PhotoLightboxOverlay(controller: AppPlayerController) {
@@ -117,15 +123,14 @@ fun PhotoLightboxOverlay(controller: AppPlayerController) {
                         )
                     )
                     .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = active.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = Color.White,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -134,25 +139,46 @@ fun PhotoLightboxOverlay(controller: AppPlayerController) {
                         Text(
                             text = active.subtitle,
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.72f),
+                            color = Color.White.copy(alpha = 0.78f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     if (scale > 1.05f) {
-                        IconButton(onClick = {
-                            scale = 1f
-                            offsetX = 0f
-                            offsetY = 0f
-                        }) {
-                            Icon(Icons.Default.ZoomOutMap, contentDescription = "Reset zoom", tint = Color.White)
+                        Surface(
+                            shape = CircleShape,
+                            color = Color.Black.copy(alpha = 0.55f),
+                            border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.25f))
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    scale = 1f
+                                    offsetX = 0f
+                                    offsetY = 0f
+                                },
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Icon(Icons.Default.ZoomOutMap, contentDescription = "Reset zoom", tint = Color.White)
+                            }
                         }
                     }
-                    IconButton(onClick = { controller.closePhotoLightbox() }) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
+                    Surface(
+                        shape = CircleShape,
+                        color = Color.Black.copy(alpha = 0.55f),
+                        border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.25f))
+                    ) {
+                        IconButton(
+                            onClick = { controller.closePhotoLightbox() },
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
+                        }
                     }
                 }
             }
@@ -173,21 +199,47 @@ fun PhotoLightboxOverlay(controller: AppPlayerController) {
             ) {
                 Text(
                     text = "Pinch or double-tap to zoom · ${"%.1f".format(scale)}x",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.78f)
+                    style = MaterialTheme.typography.labelSmall.tabular(),
+                    color = Color.White.copy(alpha = 0.80f)
                 )
                 Spacer(Modifier.size(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (active.onSaveToPhone != null && !active.isLocalUri) {
-                        FilledTonalButton(onClick = active.onSaveToPhone) {
-                            Icon(Icons.Default.SaveAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Text("Save to Phone", modifier = Modifier.padding(start = 6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.White.copy(alpha = 0.20f),
+                            border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.30f)),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { active.onSaveToPhone.invoke() }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(Icons.Default.SaveAlt, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
+                                Text("Save to Vault", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                            }
                         }
                     }
                     if (active.onShare != null) {
-                        FilledTonalButton(onClick = active.onShare) {
-                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Text("Share", modifier = Modifier.padding(start = 6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.White.copy(alpha = 0.20f),
+                            border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.30f)),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .clickable { active.onShare.invoke() }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(Icons.Default.Share, contentDescription = null, tint = Color.White, modifier = Modifier.size(17.dp))
+                                Text("Share", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                            }
                         }
                     }
                 }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Audiotrack
@@ -32,7 +33,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,11 +44,13 @@ import coil.compose.AsyncImage
 import com.kvdownload.app.player.AppPlayerController
 import com.kvdownload.app.player.MediaKind
 import com.kvdownload.app.ui.theme.LocalAstryxPalette
+import com.kvdownload.app.ui.theme.tabular
 
 @Composable
 fun PersistentMiniPlayer(
     controller: AppPlayerController,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    dockedInSidebar: Boolean = false
 ) {
     val req by controller.currentRequest.collectAsState()
     val isExpanded by controller.isExpanded.collectAsState()
@@ -60,16 +65,24 @@ fun PersistentMiniPlayer(
     val dur by controller.durationMs.collectAsState()
 
     val progress = if (dur > 0L) (pos.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
+    val shape = RoundedCornerShape(if (dockedInSidebar) 14.dp else 20.dp)
 
     Surface(
         modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .then(
+                if (dockedInSidebar) Modifier
+                else Modifier.shadow(
+                    elevation = 10.dp,
+                    shape = shape,
+                    ambientColor = Color.Black.copy(alpha = if (palette.isDark) 0.45f else 0.14f),
+                    spotColor = Color.Black.copy(alpha = if (palette.isDark) 0.45f else 0.14f)
+                )
+            )
+            .clip(shape)
             .clickable { controller.expandPlayer() },
-        shape = RoundedCornerShape(14.dp),
-        color = palette.elevated,
-        border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.42f)),
-        tonalElevation = 6.dp
+        shape = shape,
+        color = if (dockedInSidebar) palette.muted else palette.glassChrome,
+        border = BorderStroke(0.75.dp, if (dockedInSidebar) palette.borderSubtle else palette.glassRim)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -77,13 +90,13 @@ fun PersistentMiniPlayer(
                     .fillMaxWidth()
                     .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(52.dp, 36.dp)
+                        .size(if (dockedInSidebar) 42.dp else 48.dp, 36.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(palette.muted),
+                        .background(palette.surface),
                     contentAlignment = Alignment.Center
                 ) {
                     if (!active.thumbnailUrl.isNullOrBlank()) {
@@ -97,8 +110,8 @@ fun PersistentMiniPlayer(
                         Icon(
                             imageVector = if (active.kind == MediaKind.AUDIO) Icons.Default.Audiotrack else Icons.Default.PlayArrow,
                             contentDescription = null,
-                            tint = palette.accent,
-                            modifier = Modifier.size(20.dp)
+                            tint = palette.accentText,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -106,8 +119,7 @@ fun PersistentMiniPlayer(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = active.title,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                         color = palette.textPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -119,7 +131,7 @@ fun PersistentMiniPlayer(
                     }
                     Text(
                         text = timeText,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.tabular(),
                         color = palette.textSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -127,15 +139,20 @@ fun PersistentMiniPlayer(
                 }
 
                 if (isBuffering) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(22.dp),
-                        strokeWidth = 2.dp,
-                        color = palette.accent
-                    )
+                    Box(
+                        modifier = Modifier.size(44.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = palette.accent
+                        )
+                    }
                 } else {
                     IconButton(
                         onClick = { controller.togglePlayPause() },
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp)
                     ) {
                         Icon(
                             imageVector = when {
@@ -149,20 +166,22 @@ fun PersistentMiniPlayer(
                     }
                 }
 
-                IconButton(
-                    onClick = { controller.setFullscreen(true) },
-                    modifier = Modifier.size(34.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Fullscreen,
-                        contentDescription = "Fullscreen",
-                        tint = palette.accentText
-                    )
+                if (!dockedInSidebar) {
+                    IconButton(
+                        onClick = { controller.setFullscreen(true) },
+                        modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Fullscreen,
+                            contentDescription = "Fullscreen",
+                            tint = palette.accentText
+                        )
+                    }
                 }
 
                 IconButton(
                     onClick = { controller.close() },
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
@@ -178,7 +197,8 @@ fun PersistentMiniPlayer(
                     .fillMaxWidth()
                     .height(2.5.dp),
                 color = palette.accent,
-                trackColor = Color.Transparent
+                trackColor = Color.Transparent,
+                strokeCap = StrokeCap.Round
             )
         }
     }

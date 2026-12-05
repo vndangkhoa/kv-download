@@ -9,8 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -18,10 +18,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.SystemUpdateAlt
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -35,11 +33,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.kvdownload.app.ui.theme.LocalAstryxPalette
+import com.kvdownload.app.ui.theme.tabular
 import com.kvdownload.app.update.AppUpdateInfo
 import com.kvdownload.app.update.AppUpdateManager
 import kotlinx.coroutines.launch
@@ -121,50 +121,50 @@ fun AppUpdateDialog(
 
     Dialog(onDismissRequest = { if (!isDownloading) onDismiss() }) {
         Surface(
-            shape = RoundedCornerShape(18.dp),
-            color = palette.surface,
-            border = BorderStroke(1.dp, palette.borderStrong),
+            shape = RoundedCornerShape(22.dp),
+            color = palette.elevated,
+            border = BorderStroke(0.75.dp, palette.borderSubtle),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.SystemUpdateAlt,
-                        contentDescription = null,
-                        tint = palette.accentText,
-                        modifier = Modifier.size(24.dp)
+                    AppleSquircleIcon(
+                        icon = Icons.Default.SystemUpdateAlt,
+                        backgroundColor = palette.accent,
+                        size = 38.dp
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (updateInfo.hasUpdate) "App Update Available" else "KV Download APK",
-                            style = MaterialTheme.typography.titleMedium,
+                            text = if (updateInfo.hasUpdate) "Software Update" else "KV Download APK",
+                            style = MaterialTheme.typography.titleLarge,
                             color = palette.textPrimary
                         )
                         Text(
-                            text = "v${updateInfo.currentVersion} -> v${updateInfo.latestVersion}",
-                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                            text = "v${updateInfo.currentVersion} → v${updateInfo.latestVersion}",
+                            style = MaterialTheme.typography.labelMedium.tabular(),
                             color = palette.accentText
                         )
                     }
                     AstryxStatusBadge(
                         text = if (updateInfo.hasUpdate) "NEW" else "LATEST",
-                        tone = if (updateInfo.hasUpdate) AstryxTone.Warning else AstryxTone.Success
+                        tone = if (updateInfo.hasUpdate) AstryxTone.Warning else AstryxTone.Success,
+                        showDot = true
                     )
                 }
 
                 if (updateInfo.releaseNotes.isNotBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = palette.muted,
-                        border = BorderStroke(1.dp, palette.borderSubtle),
+                        shape = RoundedCornerShape(12.dp),
+                        color = palette.muted.copy(alpha = 0.65f),
+                        border = BorderStroke(0.5.dp, palette.borderSubtle),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
@@ -174,7 +174,7 @@ fun AppUpdateDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .verticalScroll(rememberScrollState())
-                                .padding(10.dp),
+                                .padding(12.dp),
                             maxLines = 8
                         )
                     }
@@ -185,18 +185,28 @@ fun AppUpdateDialog(
                         if (progress >= 0f) {
                             LinearProgressIndicator(
                                 progress = { progress },
-                                modifier = Modifier.fillMaxWidth(),
-                                color = palette.accent
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(999.dp)),
+                                color = palette.accent,
+                                trackColor = palette.muted,
+                                strokeCap = StrokeCap.Round
                             )
                         } else {
                             LinearProgressIndicator(
-                                modifier = Modifier.fillMaxWidth(),
-                                color = palette.accent
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(999.dp)),
+                                color = palette.accent,
+                                trackColor = palette.muted,
+                                strokeCap = StrokeCap.Round
                             )
                         }
                         Text(
                             text = formatDownloadProgress(bytesRead, totalBytes, progress),
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                            style = MaterialTheme.typography.labelSmall.tabular(),
                             color = palette.textSecondary
                         )
                     }
@@ -204,21 +214,21 @@ fun AppUpdateDialog(
 
                 if (!errorMsg.isNullOrBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = palette.error.copy(alpha = 0.14f),
-                        border = BorderStroke(1.dp, palette.error.copy(alpha = 0.35f)),
+                        shape = RoundedCornerShape(12.dp),
+                        color = palette.error.copy(alpha = 0.12f),
+                        border = BorderStroke(0.5.dp, palette.error.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
                             text = errorMsg!!,
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.error,
-                            modifier = Modifier.padding(10.dp)
+                            modifier = Modifier.padding(12.dp)
                         )
                     }
                 }
 
-                AstryxGradientButton(
+                ApplePrimaryButton(
                     text = if (isDownloading) "Downloading APK..." else "Download & Install v${updateInfo.latestVersion}",
                     icon = Icons.Default.Download,
                     loading = isDownloading,
@@ -232,7 +242,9 @@ fun AppUpdateDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedButton(
+                    AppleTonalButton(
+                        text = "Open in Browser",
+                        icon = Icons.Default.OpenInBrowser,
                         onClick = {
                             val target = updateInfo.downloadUrl.ifBlank { updateInfo.releasePageUrl }
                             try {
@@ -241,10 +253,7 @@ fun AppUpdateDialog(
                                 onShowMessage("No browser available to open $target")
                             }
                         }
-                    ) {
-                        Icon(Icons.Default.OpenInBrowser, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text("Open in Browser", modifier = Modifier.padding(start = 6.dp))
-                    }
+                    )
 
                     TextButton(
                         onClick = onDismiss,

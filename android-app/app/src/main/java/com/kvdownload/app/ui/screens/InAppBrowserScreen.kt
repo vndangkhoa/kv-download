@@ -21,6 +21,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -29,12 +30,17 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -43,6 +49,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.DesktopWindows
@@ -51,28 +59,29 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Radar
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.WifiOff
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
@@ -91,11 +100,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
 import com.kvdownload.app.api.AV01ResolvedMedia
@@ -110,12 +121,20 @@ import com.kvdownload.app.player.MediaKind
 import com.kvdownload.app.player.MediaPlayRequest
 import com.kvdownload.app.storage.HlsSegmentDownloader
 import com.kvdownload.app.storage.PhoneDownloadManager
+import com.kvdownload.app.ui.adaptive.LocalBottomChromePadding
 import com.kvdownload.app.ui.adaptive.LocalWindowState
+import com.kvdownload.app.ui.adaptive.NavigationLayout
+import com.kvdownload.app.ui.components.AppleIconPillButton
+import com.kvdownload.app.ui.components.ApplePrimaryButton
+import com.kvdownload.app.ui.components.AppleScreenHeader
+import com.kvdownload.app.ui.components.AppleSegmentedControl
+import com.kvdownload.app.ui.components.AppleSquircleIcon
+import com.kvdownload.app.ui.components.AppleTonalButton
 import com.kvdownload.app.ui.components.AstryxCard
-import com.kvdownload.app.ui.components.AstryxGradientButton
 import com.kvdownload.app.ui.components.AstryxStatusBadge
 import com.kvdownload.app.ui.components.AstryxTone
 import com.kvdownload.app.ui.theme.LocalAstryxPalette
+import com.kvdownload.app.ui.theme.tabular
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -148,13 +167,6 @@ internal fun normalizeAv01QuickInput(raw: String): String? {
     return null
 }
 
-/**
- * Resolves custom non-HTTP URL schemes inside Android WebView so TikTok / YouTube intent links
- * never crash with ERR_UNKNOWN_URL_SCHEME. Returns:
- * - null -> regular HTTP(S) URL, let WebView proceed normally
- * - non-empty HTTP(S) string -> extracted intent fallback URL to load inside WebView
- * - "" (empty string) -> blocked custom scheme (handle with return true)
- */
 internal fun resolveSafeWebNavigationUrl(rawUrl: String?): String? {
     val u = rawUrl?.trim().orEmpty()
     if (u.isEmpty()) return ""
@@ -198,20 +210,6 @@ internal fun detectPlayablePageItem(rawUrl: String, pageTitle: String?): Sniffed
             channel = "YouTube"
         )
     }
-    if (XTwitterResolver.isXStatusUrl(trimmed)) {
-        val cleanTitle = pageTitle?.takeIf {
-            it.isNotBlank() && !it.equals("X", ignoreCase = true) && !it.equals("Twitter", ignoreCase = true)
-        } ?: "X / Twitter Video"
-        return SniffedMedia(
-            id = "x_${trimmed.hashCode()}",
-            url = trimmed,
-            type = "video",
-            format = "X VIDEO",
-            title = cleanTitle,
-            source = "webview_page",
-            channel = "X / Twitter"
-        )
-    }
     if (ANDROID_TT_RE.containsMatchIn(trimmed)) {
         return SniffedMedia(
             id = "tt_${trimmed.hashCode()}",
@@ -221,6 +219,17 @@ internal fun detectPlayablePageItem(rawUrl: String, pageTitle: String?): Sniffed
             title = pageTitle?.takeIf { it.isNotBlank() } ?: "TikTok Video",
             source = "webview_page",
             channel = "TikTok"
+        )
+    }
+    if (XTwitterResolver.isXStatusUrl(trimmed)) {
+        return SniffedMedia(
+            id = "x_${trimmed.hashCode()}",
+            url = trimmed,
+            type = "video",
+            format = "X VIDEO",
+            title = pageTitle?.takeIf { it.isNotBlank() } ?: "X / Twitter Video",
+            source = "webview_page",
+            channel = "X / Twitter"
         )
     }
     return null
@@ -323,6 +332,15 @@ private data class PendingBrowserDownload(
     val isBatch: Boolean = false
 )
 
+private data class QuickBookmark(
+    val title: String,
+    val url: String,
+    val subtitle: String,
+    val icon: ImageVector,
+    val color: Color,
+    val badge: String? = null
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun InAppBrowserScreen(
@@ -333,13 +351,16 @@ fun InAppBrowserScreen(
 ) {
     val scope = rememberCoroutineScope()
     val windowState = LocalWindowState.current
+    val bottomChromePadding = LocalBottomChromePadding.current
     val palette = LocalAstryxPalette.current
+    val hPad = windowState.contentHorizontalPaddingDp.dp
 
     var addressInput by remember { mutableStateOf("") }
     var currentUrl by remember { mutableStateOf("") }
     var useServerProxy by remember { mutableStateOf(false) }
-    var desktopMode by remember { mutableStateOf(false) }
+    var desktopMode by remember { mutableStateOf(windowState.isDesktop) }
     var defaultMobileUa by remember { mutableStateOf<String?>(null) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
 
     var isLoadingPage by remember { mutableStateOf(false) }
     var pageLoadProgress by remember { mutableIntStateOf(0) }
@@ -426,30 +447,27 @@ fun InAppBrowserScreen(
             try {
                 val xt = XTwitterResolver.resolve(target)
                 resolvedX = xt
-                val statusRef = XTwitterResolver.parseStatusUrl(target)
-                val videosToEmit = if (statusRef != null && statusRef.videoIndex > 0) {
-                    listOfNotNull(XTwitterResolver.selectVideo(xt, statusRef.videoIndex))
-                } else {
-                    xt.videos
-                }
-                val xItems = videosToEmit.flatMap { vid ->
-                    vid.variants.map { variant ->
-                        val isHls = HlsSegmentDownloader.looksLikeHlsUrl(variant.url)
-                        SniffedMedia(
-                            id = "x_${vid.id}_${variant.label}",
-                            url = variant.url,
-                            type = "video",
-                            format = if (isHls) "M3U8 HLS" else "${variant.label} MP4",
-                            title = "${vid.title} (${variant.label})",
-                            thumbnail = vid.thumbnail ?: xt.thumbnail,
-                            source = "x_phone",
-                            resolution = variant.label,
-                            channel = xt.channel,
-                            isStream = isHls,
-                            referer = xt.referer,
-                            variants = vid.variants
-                        )
+                val xItems = xt.videos.map { video ->
+                    val picked = if (video.variants.isNotEmpty()) {
+                        XTwitterResolver.selectVariant(video.variants, formatQuality)
+                    } else {
+                        null
                     }
+                    val streamUrl = picked?.url ?: video.url
+                    SniffedMedia(
+                        id = "x_${xt.tweetId}_${video.id}",
+                        url = streamUrl,
+                        type = "video",
+                        format = if (video.isGif) "GIF MP4" else "${picked?.label ?: "MP4"} X",
+                        title = video.title.ifBlank { xt.title },
+                        thumbnail = video.thumbnail ?: xt.thumbnail,
+                        source = "x_phone",
+                        resolution = picked?.label,
+                        channel = xt.channel,
+                        isStream = streamUrl.contains(".m3u8", ignoreCase = true),
+                        referer = xt.referer,
+                        variants = video.variants
+                    )
                 }
                 mergeSniffed(xItems)
                 onResolvedCallback?.invoke(xt)
@@ -483,6 +501,21 @@ fun InAppBrowserScreen(
         }
     }
 
+    fun resetToHome() {
+        currentUrl = ""
+        addressInput = ""
+        webViewRef = null
+        canGoBack = false
+        canGoForward = false
+        isLoadingPage = false
+        pageCommitted = false
+        pageErrorText = null
+        pageLoadTimedOut = false
+        sniffedItems.clear()
+        resolvedAV01 = null
+        resolvedX = null
+    }
+
     fun loadTarget(raw: String, forceProxy: Boolean = useServerProxy) {
         val clean = normalizeBrowserOmniboxUrl(raw)
         addressInput = clean
@@ -499,19 +532,16 @@ fun InAppBrowserScreen(
         selectedUrls = emptySet()
 
         detectPlayablePageItem(clean, null)?.let { mergeSniffed(listOf(it)) }
-        if (AV01Resolver.isAV01Url(clean)) {
-            resolveAV01DirectOnPhone(clean)
-        } else if (XTwitterResolver.isXStatusUrl(clean)) {
-            resolveXDirectOnPhone(clean)
-        } else {
-            triggerServerSniff(clean)
+        when {
+            AV01Resolver.isAV01Url(clean) -> resolveAV01DirectOnPhone(clean)
+            XTwitterResolver.isXStatusUrl(clean) -> resolveXDirectOnPhone(clean)
+            else -> triggerServerSniff(clean)
         }
 
         val loadUrl = if (forceProxy) RetrofitClient.browserProxyUrl(clean) else clean
         webViewRef?.loadUrl(loadUrl)
     }
 
-    // Timeout watchdog: prevents blank/black WebView when ISP drops TLS handshake (e.g. av01.media)
     LaunchedEffect(currentUrl, loadNonce, pageCommitted, pageErrorText) {
         if (currentUrl.isBlank() || pageCommitted || pageErrorText != null) return@LaunchedEffect
         delay(12_000L)
@@ -549,26 +579,31 @@ fun InAppBrowserScreen(
         }
 
         val xt = resolvedX
-        val xRef = XTwitterResolver.parseStatusUrl(currentUrl)
-        val xVid = if (xt != null) XTwitterResolver.selectVideo(xt, xRef?.videoIndex ?: 0) else null
-        if (xt != null && xVid != null && xVid.variants.isNotEmpty()) {
-            val picked = XTwitterResolver.selectVariant(xVid.variants, formatQuality)
+        if (xt != null && xt.videos.isNotEmpty()) {
+            val ref = XTwitterResolver.parseStatusUrl(currentUrl)
+            val vid = XTwitterResolver.selectVideo(xt, ref?.videoIndex ?: 0) ?: xt.videos.first()
+            val picked = if (vid.variants.isNotEmpty()) {
+                XTwitterResolver.selectVariant(vid.variants, formatQuality)
+            } else {
+                null
+            }
+            val bestUrl = picked?.url ?: vid.url
             pendingDownload = PendingBrowserDownload(
-                label = xVid.title,
+                label = vid.title.ifBlank { xt.title },
                 items = listOf(
                     SniffedMedia(
-                        id = "x:${xt.tweetId}",
-                        url = picked.url,
+                        id = "x:${xt.tweetId}:${vid.id}",
+                        url = bestUrl,
                         type = "video",
-                        format = "${picked.label} MP4",
-                        title = xVid.title,
-                        thumbnail = xVid.thumbnail ?: xt.thumbnail,
+                        format = if (vid.isGif) "GIF MP4" else "${picked?.label ?: "MP4"} X",
+                        title = vid.title.ifBlank { xt.title },
+                        thumbnail = vid.thumbnail ?: xt.thumbnail,
                         source = "x_phone",
-                        resolution = picked.label,
+                        resolution = picked?.label,
                         channel = xt.channel,
-                        isStream = HlsSegmentDownloader.looksLikeHlsUrl(picked.url),
+                        isStream = bestUrl.contains(".m3u8", ignoreCase = true),
                         referer = xt.referer,
-                        variants = xVid.variants
+                        variants = vid.variants
                     )
                 ),
                 canonicalServerUrl = currentUrl.ifBlank { xt.canonicalUrl }
@@ -655,7 +690,7 @@ fun InAppBrowserScreen(
                         )
                     )
                     onRefreshQueue()
-                    onShowMessage("Queued on NAS server: ${req.label}")
+                    onShowMessage("Queued on NAS: ${req.label}")
                 }
             } catch (e: Exception) {
                 onShowMessage(e.message ?: "Failed to queue on NAS server")
@@ -674,13 +709,12 @@ fun InAppBrowserScreen(
             )
             selectedUrls = emptySet()
             showSnifferSheet = false
-            onShowMessage("Saving ${req.items.size} items to Private App Vault...")
+            onShowMessage("Saving ${req.items.size} items to Private Vault...")
         } else {
             val item = req.items.firstOrNull() ?: return
             val effReferer = item.referer ?: currentUrl.ifBlank { null }
             val avPage = req.canonicalServerUrl?.takeIf { AV01Resolver.isAV01Url(it) }
             val xPage = req.canonicalServerUrl?.takeIf { XTwitterResolver.isXStatusUrl(it) }
-                ?: item.url.takeIf { XTwitterResolver.isXStatusUrl(it) }
             if (avPage != null) {
                 phoneDownloadManager.saveHlsOrAV01ToPhone(
                     url = avPage,
@@ -694,7 +728,7 @@ fun InAppBrowserScreen(
                     url = xPage,
                     title = item.title.ifBlank { req.label },
                     formatPref = item.resolution ?: formatQuality,
-                    channel = item.channel,
+                    channel = item.channel ?: "X / Twitter",
                     referer = effReferer ?: XTwitterResolver.REFERER
                 )
             } else {
@@ -712,35 +746,37 @@ fun InAppBrowserScreen(
     }
 
     @Composable
-    fun CompactOmniboxPill(modifier: Modifier = Modifier) {
+    fun SafariOmniboxPill(modifier: Modifier = Modifier) {
         Surface(
-            modifier = modifier.height(38.dp),
-            shape = RoundedCornerShape(12.dp),
+            modifier = modifier.heightIn(min = 42.dp),
+            shape = RoundedCornerShape(999.dp),
             color = palette.muted,
-            border = BorderStroke(1.dp, palette.borderSubtle)
+            border = BorderStroke(0.5.dp, palette.borderSubtle)
         ) {
             Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 10.dp),
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Icon(
-                    imageVector = if (useServerProxy) Icons.Default.Shield else Icons.Default.Language,
+                    imageVector = if (useServerProxy) Icons.Default.Shield else Icons.Default.Lock,
                     contentDescription = null,
-                    tint = palette.accent,
+                    tint = if (useServerProxy) palette.accentText else palette.textMuted,
                     modifier = Modifier.size(16.dp)
                 )
                 Box(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(vertical = 10.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
                     if (addressInput.isEmpty()) {
                         Text(
-                            text = "Search or enter URL...",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.textSecondary,
+                            text = "Search or enter website URL",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.textMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -749,7 +785,7 @@ fun InAppBrowserScreen(
                         value = addressInput,
                         onValueChange = { addressInput = it },
                         singleLine = true,
-                        textStyle = MaterialTheme.typography.bodySmall.copy(color = palette.textPrimary),
+                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = palette.textPrimary),
                         cursorBrush = SolidColor(palette.accent),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                         keyboardActions = KeyboardActions(
@@ -759,26 +795,32 @@ fun InAppBrowserScreen(
                     )
                 }
                 if (addressInput.isNotEmpty()) {
+                    IconButton(
+                        onClick = { addressInput = "" },
+                        modifier = Modifier.sizeIn(minWidth = 36.dp, minHeight = 36.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Clear address",
+                            tint = palette.textMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = {
+                        val target = addressInput.ifBlank { currentUrl }
+                        if (target.isNotBlank()) loadTarget(target)
+                    },
+                    modifier = Modifier.sizeIn(minWidth = 38.dp, minHeight = 38.dp)
+                ) {
                     Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Clear address",
-                        tint = palette.textSecondary,
-                        modifier = Modifier
-                            .size(16.dp)
-                            .clickable { addressInput = "" }
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Go or Reload",
+                        tint = if (addressInput.isNotBlank()) palette.accentText else palette.textSecondary,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = "Go or Reload",
-                    tint = if (addressInput.isNotBlank()) palette.accentText else palette.textSecondary,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .clickable {
-                            val target = addressInput.ifBlank { currentUrl }
-                            if (target.isNotBlank()) loadTarget(target)
-                        }
-                )
             }
         }
     }
@@ -786,62 +828,110 @@ fun InAppBrowserScreen(
     @Composable
     fun SnifferPanelContent(modifier: Modifier = Modifier, compactSheet: Boolean = false) {
         val visibleItems = sniffedItems.filter { sniffTab == "all" || it.type == sniffTab }
+        val sniffKeys = listOf("video", "audio", "image", "all")
 
-        Column(
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(horizontal = if (compactSheet) 16.dp else 12.dp)
-                .padding(bottom = if (compactSheet) 24.dp else 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(Icons.Default.Radar, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
-                    Text("Live Sniffer (${sniffedItems.size})", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
-                }
-                Row {
-                    listOf("highest" to "Best", "1080p" to "1080p", "audio" to "MP3").forEach { (q, lbl) ->
-                        FilterChip(
-                            selected = formatQuality == q,
-                            onClick = { formatQuality = q },
-                            label = { Text(lbl) },
-                            modifier = Modifier.padding(start = 4.dp)
-                        )
-                    }
-                }
+        BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+            val isNarrowPane = maxWidth < 340.dp
+            val sniffLabels = if (isNarrowPane) {
+                listOf("Video", "Audio", "Photo", "All")
+            } else {
+                listOf(
+                    "Video (${sniffedItems.count { it.type == "video" }})",
+                    "Audio (${sniffedItems.count { it.type == "audio" }})",
+                    "Photo (${sniffedItems.count { it.type == "image" }})",
+                    "All (${sniffedItems.size})"
+                )
             }
 
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    .padding(horizontal = if (compactSheet) 16.dp else 14.dp)
+                    .padding(bottom = if (compactSheet) 24.dp else 14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                listOf(
-                    "video" to "Videos (${sniffedItems.count { it.type == "video" }})",
-                    "audio" to "Audio (${sniffedItems.count { it.type == "audio" }})",
-                    "image" to "Photos (${sniffedItems.count { it.type == "image" }})",
-                    "all" to "All (${sniffedItems.size})"
-                ).forEach { (tabKey, label) ->
-                    FilterChip(
-                        selected = sniffTab == tabKey,
-                        onClick = { sniffTab = tabKey },
-                        label = { Text(label) }
-                    )
+                @Composable
+                fun QualityPills() {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("highest" to "Best", "1080p" to "1080p", "audio" to "MP3").forEach { (q, lbl) ->
+                            val active = formatQuality == q
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (active) palette.accentContainer else palette.muted,
+                                modifier = Modifier
+                                    .heightIn(min = 34.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable { formatQuality = q }
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Text(
+                                        text = lbl,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (active) palette.accentText else palette.textSecondary
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
-            }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        AppleSquircleIcon(
+                            icon = Icons.Default.Radar,
+                            backgroundColor = palette.accent,
+                            size = 30.dp
+                        )
+                        Column {
+                            Text(
+                                text = "Live Sniffer",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = palette.textPrimary,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = "${sniffedItems.size} captured stream(s)",
+                                style = MaterialTheme.typography.labelSmall.tabular(),
+                                color = palette.textSecondary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    if (!isNarrowPane) {
+                        QualityPills()
+                    }
+                }
+
+                if (isNarrowPane) {
+                    QualityPills()
+                }
+
+            AppleSegmentedControl(
+                items = sniffLabels,
+                selectedIndex = sniffKeys.indexOf(sniffTab).coerceAtLeast(0),
+                onSelect = { idx -> sniffTab = sniffKeys[idx] },
+                modifier = Modifier.fillMaxWidth()
+            )
 
             if (visibleItems.isEmpty()) {
-                AstryxCard {
+                AstryxCard(contentPadding = PaddingValues(18.dp)) {
                     Text(
                         text = if (isSniffingServer) {
                             "Resolving M3U8 streams and page media..."
                         } else {
-                            "No streams detected yet. Play a video or paste a direct URL (such as av01.media/jp/video/...)."
+                            "No streams captured yet. Open any webpage or paste an AV01 video URL."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.textSecondary
@@ -849,7 +939,15 @@ fun InAppBrowserScreen(
                 }
             } else {
                 LazyColumn(
-                    modifier = if (compactSheet) Modifier.fillMaxWidth().height(340.dp) else Modifier.weight(1f).fillMaxWidth(),
+                    modifier = if (compactSheet) {
+                        Modifier
+                            .fillMaxWidth()
+                            .height(320.dp)
+                    } else {
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                    },
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(visibleItems, key = { it.url }) { item ->
@@ -859,9 +957,9 @@ fun InAppBrowserScreen(
                         val itemIsHls = item.isStream == true || HlsSegmentDownloader.looksLikeHlsUrl(item.url)
 
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(14.dp),
                             color = palette.card,
-                            border = BorderStroke(1.dp, if (isSelected) palette.accent else palette.borderSubtle)
+                            border = BorderStroke(if (isSelected) 1.dp else 0.5.dp, if (isSelected) palette.accent else palette.borderSubtle)
                         ) {
                             Column(
                                 modifier = Modifier
@@ -885,22 +983,21 @@ fun InAppBrowserScreen(
                                             contentDescription = null,
                                             modifier = Modifier
                                                 .size(64.dp, 40.dp)
-                                                .clip(RoundedCornerShape(6.dp)),
+                                                .clip(RoundedCornerShape(8.dp)),
                                             contentScale = ContentScale.Crop
                                         )
                                     }
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                         Text(
                                             text = item.title,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = FontWeight.SemiBold,
+                                            style = MaterialTheme.typography.titleSmall,
                                             color = palette.textPrimary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                             item.resolution?.let { AstryxStatusBadge(it, AstryxTone.Accent) }
-                                            if (itemIsHls) AstryxStatusBadge("M3U8 HLS", AstryxTone.Info)
+                                            if (itemIsHls) AstryxStatusBadge("M3U8 HLS", AstryxTone.Info, showDot = true)
                                             else item.format?.let { AstryxStatusBadge(it, AstryxTone.Neutral) }
                                         }
                                     }
@@ -910,7 +1007,10 @@ fun InAppBrowserScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    OutlinedButton(
+                                    AppleTonalButton(
+                                        text = if (isImage) "View" else "Preview",
+                                        icon = if (isImage) Icons.Default.Image else Icons.Default.PlayArrow,
+                                        modifier = Modifier.weight(1f),
                                         onClick = {
                                             val kind = when {
                                                 isImage -> MediaKind.IMAGE
@@ -942,18 +1042,13 @@ fun InAppBrowserScreen(
                                                     }
                                                 )
                                             )
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isImage) Icons.Default.Image else Icons.Default.PlayArrow,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Text(if (isImage) "View" else "Preview", modifier = Modifier.padding(start = 4.dp))
-                                    }
+                                        }
+                                    )
 
-                                    Button(
+                                    ApplePrimaryButton(
+                                        text = "Download",
+                                        icon = Icons.Default.Download,
+                                        modifier = Modifier.weight(1f),
                                         onClick = {
                                             val canonicalUrl = when {
                                                 AV01Resolver.isAV01Url(currentUrl) -> currentUrl
@@ -965,12 +1060,8 @@ fun InAppBrowserScreen(
                                                 items = listOf(item),
                                                 canonicalServerUrl = canonicalUrl
                                             )
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Text("Download", modifier = Modifier.padding(start = 4.dp))
-                                    }
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -978,7 +1069,7 @@ fun InAppBrowserScreen(
                 }
 
                 if (selectedUrls.isNotEmpty()) {
-                    AstryxGradientButton(
+                    ApplePrimaryButton(
                         text = "Download Selected (${selectedUrls.size})",
                         icon = Icons.Default.Download,
                         onClick = {
@@ -996,72 +1087,64 @@ fun InAppBrowserScreen(
                 }
             }
         }
+        }
     }
 
     @Composable
     fun BrowserViewportPane(modifier: Modifier = Modifier) {
+        val webBottomPad = if (currentUrl.isNotBlank() &&
+            customFullscreenView == null &&
+            windowState.navigationLayout == NavigationLayout.BottomTabBar
+        ) {
+            bottomChromePadding
+        } else {
+            0.dp
+        }
+
         Column(modifier = modifier.fillMaxSize()) {
-            // Responsive Address & Control Chrome
+            // Safari-inspired unified toolbar
             Surface(color = palette.surface) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     if (windowState.isTwoPane) {
-                        // Wide Tablet / Unfolded Foldable: Single Unified Chrome Row
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            IconButton(
-                                onClick = { webViewRef?.goBack() },
+                            AppleIconPillButton(
+                                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Back",
                                 enabled = canGoBack,
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", modifier = Modifier.size(18.dp))
-                            }
-                            IconButton(
-                                onClick = { webViewRef?.goForward() },
+                                onClick = { webViewRef?.goBack() }
+                            )
+                            AppleIconPillButton(
+                                icon = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = "Forward",
                                 enabled = canGoForward,
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Forward", modifier = Modifier.size(18.dp))
-                            }
-                            IconButton(
-                                onClick = {
-                                    currentUrl = ""
-                                    addressInput = ""
-                                    webViewRef = null
-                                    canGoBack = false
-                                    canGoForward = false
-                                    isLoadingPage = false
-                                    pageCommitted = false
-                                    pageErrorText = null
-                                    pageLoadTimedOut = false
-                                    sniffedItems.clear()
-                                    resolvedAV01 = null
-                                    resolvedX = null
-                                },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Icon(Icons.Default.Home, contentDescription = "Home", modifier = Modifier.size(18.dp))
-                            }
+                                onClick = { webViewRef?.goForward() }
+                            )
+                            AppleIconPillButton(
+                                icon = Icons.Default.Home,
+                                contentDescription = "Bookmarks Home",
+                                onClick = { resetToHome() }
+                            )
 
-                            CompactOmniboxPill(modifier = Modifier.weight(1f))
+                            SafariOmniboxPill(modifier = Modifier.weight(1f))
 
                             if (currentUrl.isNotBlank()) {
-                                Button(
-                                    onClick = { openCurrentPageDownloadPicker() },
-                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                                    modifier = Modifier.height(36.dp)
-                                ) {
-                                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Text("Download", modifier = Modifier.padding(start = 4.dp), style = MaterialTheme.typography.labelLarge)
-                                }
+                                ApplePrimaryButton(
+                                    text = "Download",
+                                    icon = Icons.Default.Download,
+                                    onClick = { openCurrentPageDownloadPicker() }
+                                )
                             }
 
-                            FilterChip(
-                                selected = desktopMode,
+                            AppleIconPillButton(
+                                icon = if (desktopMode) Icons.Default.DesktopWindows else Icons.Default.Smartphone,
+                                contentDescription = if (desktopMode) "Desktop UA" else "Mobile UA",
+                                active = desktopMode,
                                 onClick = {
                                     val next = !desktopMode
                                     desktopMode = next
@@ -1071,164 +1154,167 @@ fun InAppBrowserScreen(
                                         wv.settings.loadWithOverviewMode = true
                                         if (currentUrl.isNotBlank()) wv.reload()
                                     }
-                                },
-                                leadingIcon = { Icon(Icons.Default.DesktopWindows, contentDescription = null, modifier = Modifier.size(15.dp)) },
-                                label = { Text(if (desktopMode) "Desktop" else "Mobile") }
+                                }
                             )
 
-                            FilterChip(
-                                selected = useServerProxy,
+                            AppleIconPillButton(
+                                icon = Icons.Default.Shield,
+                                contentDescription = if (useServerProxy) "Server Proxy Enabled" else "Direct Mode",
+                                active = useServerProxy,
                                 onClick = {
                                     val next = !useServerProxy
                                     useServerProxy = next
                                     if (currentUrl.isNotBlank()) loadTarget(currentUrl, forceProxy = next)
-                                },
-                                leadingIcon = { Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(15.dp)) },
-                                label = { Text(if (useServerProxy) "Proxy" else "Direct") }
+                                }
                             )
                         }
                     } else {
-                        // Compact Phone: Dedicated Full-Width Pill Omnibox + Compact Action Strip
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                IconButton(
-                                    onClick = {
-                                        if (canGoBack) webViewRef?.goBack()
-                                        else {
-                                            currentUrl = ""
-                                            addressInput = ""
-                                            webViewRef = null
-                                            pageErrorText = null
-                                            pageLoadTimedOut = false
-                                            resolvedAV01 = null
-                                            resolvedX = null
-                                            sniffedItems.clear()
-                                        }
-                                    },
+                                AppleIconPillButton(
+                                    icon = if (canGoBack) Icons.AutoMirrored.Filled.ArrowBack else Icons.Default.Home,
+                                    contentDescription = if (canGoBack) "Back" else "Home",
                                     enabled = currentUrl.isNotBlank() || canGoBack,
-                                    modifier = Modifier.size(32.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (canGoBack) Icons.AutoMirrored.Filled.ArrowBack else Icons.Default.Home,
-                                        contentDescription = if (canGoBack) "Back" else "Home",
-                                        modifier = Modifier.size(18.dp)
+                                    onClick = {
+                                        if (canGoBack) webViewRef?.goBack() else resetToHome()
+                                    }
+                                )
+
+                                SafariOmniboxPill(modifier = Modifier.weight(1f))
+
+                                Box(contentAlignment = Alignment.TopEnd) {
+                                    AppleIconPillButton(
+                                        icon = Icons.Default.Radar,
+                                        contentDescription = "Open Sniffer",
+                                        active = sniffedItems.isNotEmpty() || isSniffingServer,
+                                        onClick = {
+                                            if (currentUrl.isNotBlank()) {
+                                                when {
+                                                    AV01Resolver.isAV01Url(currentUrl) -> resolveAV01DirectOnPhone(currentUrl)
+                                                    XTwitterResolver.isXStatusUrl(currentUrl) -> resolveXDirectOnPhone(currentUrl)
+                                                    else -> triggerServerSniff(currentUrl)
+                                                }
+                                            }
+                                            showSnifferSheet = true
+                                        }
                                     )
+                                    if (sniffedItems.isNotEmpty()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .clip(CircleShape)
+                                                .background(palette.accent),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "${sniffedItems.size}",
+                                                color = Color.White,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
                                 }
 
-                                CompactOmniboxPill(modifier = Modifier.weight(1f))
+                                Box {
+                                    AppleIconPillButton(
+                                        icon = Icons.Default.MoreHoriz,
+                                        contentDescription = "Browser menu",
+                                        onClick = { showOverflowMenu = true }
+                                    )
+                                    DropdownMenu(
+                                        expanded = showOverflowMenu,
+                                        onDismissRequest = { showOverflowMenu = false }
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text("Start Page / Bookmarks") },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                resetToHome()
+                                            }
+                                        )
+                                        if (canGoForward) {
+                                            DropdownMenuItem(
+                                                text = { Text("Forward") },
+                                                onClick = {
+                                                    showOverflowMenu = false
+                                                    webViewRef?.goForward()
+                                                }
+                                            )
+                                        }
+                                        DropdownMenuItem(
+                                            text = { Text(if (desktopMode) "Switch to Mobile Site" else "Request Desktop Site") },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                val next = !desktopMode
+                                                desktopMode = next
+                                                webViewRef?.let { wv ->
+                                                    wv.settings.userAgentString = if (next) DESKTOP_CHROME_UA else defaultMobileUa
+                                                    wv.settings.useWideViewPort = true
+                                                    wv.settings.loadWithOverviewMode = true
+                                                    if (currentUrl.isNotBlank()) wv.reload()
+                                                }
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(if (useServerProxy) "Proxy: On (Tap for Direct)" else "Proxy: Off (Tap for NAS Proxy)") },
+                                            onClick = {
+                                                showOverflowMenu = false
+                                                val next = !useServerProxy
+                                                useServerProxy = next
+                                                if (currentUrl.isNotBlank()) loadTarget(currentUrl, forceProxy = next)
+                                            }
+                                        )
+                                    }
+                                }
                             }
 
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                IconButton(
-                                    onClick = { webViewRef?.goBack() },
-                                    enabled = canGoBack,
-                                    modifier = Modifier.size(30.dp)
+                            if (currentUrl.isNotBlank()) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", modifier = Modifier.size(16.dp))
-                                }
-                                IconButton(
-                                    onClick = { webViewRef?.goForward() },
-                                    enabled = canGoForward,
-                                    modifier = Modifier.size(30.dp)
-                                ) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Forward", modifier = Modifier.size(16.dp))
-                                }
-                                IconButton(
-                                    onClick = {
-                                        currentUrl = ""
-                                        addressInput = ""
-                                        webViewRef = null
-                                        canGoBack = false
-                                        canGoForward = false
-                                        isLoadingPage = false
-                                        pageCommitted = false
-                                        pageErrorText = null
-                                        pageLoadTimedOut = false
-                                        sniffedItems.clear()
-                                        resolvedAV01 = null
-                                        resolvedX = null
-                                    },
-                                    modifier = Modifier.size(30.dp)
-                                ) {
-                                    Icon(Icons.Default.Home, contentDescription = "Home", modifier = Modifier.size(16.dp))
-                                }
-
-                                if (currentUrl.isNotBlank()) {
-                                    AssistChip(
-                                        onClick = { openCurrentPageDownloadPicker() },
-                                        leadingIcon = { Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(15.dp), tint = palette.accent) },
-                                        label = { Text("Download") }
+                                    ApplePrimaryButton(
+                                        text = "Download Page",
+                                        icon = Icons.Default.Download,
+                                        onClick = { openCurrentPageDownloadPicker() }
                                     )
-                                }
-
-                                AssistChip(
-                                    onClick = {
-                                        if (currentUrl.isNotBlank()) {
+                                    AppleTonalButton(
+                                        text = if (isSniffingServer) "Sniffing..." else "Sniffer (${sniffedItems.size})",
+                                        icon = Icons.Default.Radar,
+                                        accentTinted = sniffedItems.isNotEmpty(),
+                                        onClick = {
                                             when {
                                                 AV01Resolver.isAV01Url(currentUrl) -> resolveAV01DirectOnPhone(currentUrl)
                                                 XTwitterResolver.isXStatusUrl(currentUrl) -> resolveXDirectOnPhone(currentUrl)
                                                 else -> triggerServerSniff(currentUrl)
                                             }
+                                            showSnifferSheet = true
                                         }
-                                        showSnifferSheet = true
-                                    },
-                                    leadingIcon = {
-                                        BadgedBox(
-                                            badge = {
-                                                if (sniffedItems.isNotEmpty()) {
-                                                    Badge(containerColor = palette.accent) {
-                                                        Text("${sniffedItems.size}", color = Color.White)
-                                                    }
-                                                }
-                                            }
-                                        ) {
-                                            Icon(Icons.Default.Radar, contentDescription = null, modifier = Modifier.size(15.dp))
+                                    )
+                                    AppleTonalButton(
+                                        text = if (useServerProxy) "Proxy On" else "Direct",
+                                        icon = Icons.Default.Shield,
+                                        accentTinted = useServerProxy,
+                                        onClick = {
+                                            val next = !useServerProxy
+                                            useServerProxy = next
+                                            loadTarget(currentUrl, forceProxy = next)
                                         }
-                                    },
-                                    label = { Text(if (isSniffingServer) "Sniffing..." else "Sniffer") }
-                                )
-
-                                FilterChip(
-                                    selected = desktopMode,
-                                    onClick = {
-                                        val next = !desktopMode
-                                        desktopMode = next
-                                        webViewRef?.let { wv ->
-                                            wv.settings.userAgentString = if (next) DESKTOP_CHROME_UA else defaultMobileUa
-                                            wv.settings.useWideViewPort = true
-                                            wv.settings.loadWithOverviewMode = true
-                                            if (currentUrl.isNotBlank()) wv.reload()
-                                        }
-                                    },
-                                    leadingIcon = { Icon(Icons.Default.DesktopWindows, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                                    label = { Text(if (desktopMode) "Desktop" else "Mobile") }
-                                )
-
-                                FilterChip(
-                                    selected = useServerProxy,
-                                    onClick = {
-                                        val next = !useServerProxy
-                                        useServerProxy = next
-                                        if (currentUrl.isNotBlank()) loadTarget(currentUrl, forceProxy = next)
-                                    },
-                                    leadingIcon = { Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(14.dp)) },
-                                    label = { Text(if (useServerProxy) "Proxy" else "Direct") }
-                                )
+                                    )
+                                }
                             }
                         }
                     }
@@ -1245,23 +1331,122 @@ fun InAppBrowserScreen(
                     }
                 }
             }
-            HorizontalDivider(color = palette.borderSubtle)
+            HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
 
-            // Instant AV01 Extraction Banner (works even when ISP blocks av01.media HTML!)
             resolvedAV01?.let { av ->
-                Surface(
-                    color = palette.accentContainer,
-                    border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.4f)),
+                AstryxCard(
+                    emphasized = true,
+                    contentPadding = PaddingValues(12.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    shape = RoundedCornerShape(12.dp)
+                        .padding(horizontal = hPad, vertical = 8.dp)
                 ) {
-                    Column(
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = av.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = palette.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Extracted ${av.variants.joinToString(", ") { it.label }} M3U8 streams",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textSecondary
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        AstryxStatusBadge("M3U8 READY", AstryxTone.Success, showDot = true)
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ApplePrimaryButton(
+                            text = "Play",
+                            icon = Icons.Default.PlayArrow,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                val picked = AV01Resolver.selectVariant(av.variants, formatQuality)
+                                onPlayMedia(
+                                    MediaPlayRequest(
+                                        id = "av01:${av.videoId}",
+                                        title = av.title,
+                                        subtitle = "AV01 · ${picked.label}",
+                                        thumbnailUrl = av.thumbnail,
+                                        primaryUrl = picked.url,
+                                        fallbackUrl = RetrofitClient.browserStreamUrl(currentUrl.ifBlank { "https://av01.media/jp/video/${av.videoId}" }, av.referer),
+                                        kind = MediaKind.VIDEO,
+                                        isHls = true,
+                                        referer = av.referer,
+                                        variants = av.variants,
+                                        onSaveToPhone = {
+                                            phoneDownloadManager.saveHlsOrAV01ToPhone(
+                                                url = currentUrl.ifBlank { "https://av01.media/jp/video/${av.videoId}" },
+                                                title = av.title,
+                                                formatPref = formatQuality,
+                                                channel = "AV01",
+                                                referer = av.referer
+                                            )
+                                            onShowMessage("Saving AV01 M3U8 privately inside KV Download...")
+                                        }
+                                    )
+                                )
+                            }
+                        )
+                        AppleTonalButton(
+                            text = "Download",
+                            icon = Icons.Default.Download,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                val picked = AV01Resolver.selectVariant(av.variants, formatQuality)
+                                val canonical = currentUrl.ifBlank { "https://av01.media/jp/video/${av.videoId}" }
+                                pendingDownload = PendingBrowserDownload(
+                                    label = av.title,
+                                    items = listOf(
+                                        SniffedMedia(
+                                            id = "av01:${av.videoId}",
+                                            url = picked.url,
+                                            type = "video",
+                                            format = "${picked.label} M3U8 HLS",
+                                            title = av.title,
+                                            thumbnail = av.thumbnail,
+                                            source = "av01_phone",
+                                            resolution = picked.label,
+                                            channel = "AV01",
+                                            isStream = true,
+                                            referer = av.referer,
+                                            variants = av.variants
+                                        )
+                                    ),
+                                    canonicalServerUrl = canonical
+                                )
+                            }
+                        )
+                    }
+                }
+            }
+
+            resolvedX?.let { xt ->
+                val ref = XTwitterResolver.parseStatusUrl(currentUrl)
+                val vid = XTwitterResolver.selectVideo(xt, ref?.videoIndex ?: 0)
+                if (vid != null) {
+                    val picked = if (vid.variants.isNotEmpty()) {
+                        XTwitterResolver.selectVariant(vid.variants, formatQuality)
+                    } else {
+                        null
+                    }
+                    val streamUrl = picked?.url ?: vid.url
+                    val canonical = currentUrl.ifBlank { xt.canonicalUrl }
+                    AstryxCard(
+                        emphasized = true,
+                        contentPadding = PaddingValues(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .padding(horizontal = hPad, vertical = 8.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1270,282 +1455,260 @@ fun InAppBrowserScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = av.title,
+                                    text = vid.title.ifBlank { xt.title },
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = palette.accentText,
+                                    color = palette.textPrimary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                val subParts = listOfNotNull(
+                                    xt.channel.takeIf { it.isNotBlank() },
+                                    picked?.label ?: if (vid.isGif) "GIF MP4" else "MP4"
+                                )
                                 Text(
-                                    text = "Extracted ${av.variants.joinToString(", ") { it.label }} M3U8 streams via CDN",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    text = subParts.joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = palette.textSecondary
                                 )
                             }
-                            AstryxStatusBadge("M3U8 READY", AstryxTone.Success)
+                            Spacer(Modifier.width(8.dp))
+                            AstryxStatusBadge(
+                                if (vid.isGif) "X GIF READY" else "X VIDEO READY",
+                                AstryxTone.Success,
+                                showDot = true
+                            )
                         }
+
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
+                            ApplePrimaryButton(
+                                text = "Play",
+                                icon = Icons.Default.PlayArrow,
+                                modifier = Modifier.weight(1f),
                                 onClick = {
-                                    val picked = AV01Resolver.selectVariant(av.variants, formatQuality)
                                     onPlayMedia(
                                         MediaPlayRequest(
-                                            id = "av01:${av.videoId}",
-                                            title = av.title,
-                                            subtitle = "AV01 · ${picked.label}",
-                                            thumbnailUrl = av.thumbnail,
-                                            primaryUrl = picked.url,
-                                            fallbackUrl = RetrofitClient.browserStreamUrl(currentUrl.ifBlank { "https://av01.media/jp/video/${av.videoId}" }, av.referer),
+                                            id = "x:${xt.tweetId}:${vid.id}",
+                                            title = vid.title.ifBlank { xt.title },
+                                            subtitle = xt.channel,
+                                            thumbnailUrl = vid.thumbnail ?: xt.thumbnail,
+                                            primaryUrl = streamUrl,
+                                            fallbackUrl = RetrofitClient.browserStreamUrl(streamUrl, xt.referer),
                                             kind = MediaKind.VIDEO,
-                                            isHls = true,
-                                            referer = av.referer,
-                                            variants = av.variants,
+                                            isHls = streamUrl.contains(".m3u8", ignoreCase = true),
+                                            referer = xt.referer,
+                                            variants = vid.variants,
                                             onSaveToPhone = {
-                                                phoneDownloadManager.saveHlsOrAV01ToPhone(
-                                                    url = currentUrl.ifBlank { "https://av01.media/jp/video/${av.videoId}" },
-                                                    title = av.title,
+                                                phoneDownloadManager.saveXVideoToPhone(
+                                                    url = canonical,
+                                                    title = vid.title.ifBlank { xt.title },
                                                     formatPref = formatQuality,
-                                                    channel = "AV01",
-                                                    referer = av.referer
+                                                    channel = xt.channel,
+                                                    referer = xt.referer
                                                 )
-                                                onShowMessage("Saving AV01 M3U8 privately inside KV Download...")
+                                                onShowMessage("Saving X video privately inside KV Download...")
                                             }
                                         )
                                     )
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text("Play", modifier = Modifier.padding(start = 4.dp))
-                            }
-                            OutlinedButton(
+                                }
+                            )
+                            AppleTonalButton(
+                                text = "Download",
+                                icon = Icons.Default.Download,
+                                modifier = Modifier.weight(1f),
                                 onClick = {
-                                    val picked = AV01Resolver.selectVariant(av.variants, formatQuality)
-                                    val canonical = currentUrl.ifBlank { "https://av01.media/jp/video/${av.videoId}" }
                                     pendingDownload = PendingBrowserDownload(
-                                        label = av.title,
+                                        label = vid.title.ifBlank { xt.title },
                                         items = listOf(
                                             SniffedMedia(
-                                                id = "av01:${av.videoId}",
-                                                url = picked.url,
+                                                id = "x:${xt.tweetId}:${vid.id}",
+                                                url = streamUrl,
                                                 type = "video",
-                                                format = "${picked.label} M3U8 HLS",
-                                                title = av.title,
-                                                thumbnail = av.thumbnail,
-                                                source = "av01_phone",
-                                                resolution = picked.label,
-                                                channel = "AV01",
-                                                isStream = true,
-                                                referer = av.referer,
-                                                variants = av.variants
+                                                format = if (vid.isGif) "GIF MP4" else "${picked?.label ?: "MP4"} X",
+                                                title = vid.title.ifBlank { xt.title },
+                                                thumbnail = vid.thumbnail ?: xt.thumbnail,
+                                                source = "x_phone",
+                                                resolution = picked?.label,
+                                                channel = xt.channel,
+                                                isStream = streamUrl.contains(".m3u8", ignoreCase = true),
+                                                referer = xt.referer,
+                                                variants = vid.variants
                                             )
                                         ),
                                         canonicalServerUrl = canonical
                                     )
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text("Download", modifier = Modifier.padding(start = 4.dp))
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Instant X / Twitter Video Extraction Banner
-            resolvedX?.let { xt ->
-                val xRef = XTwitterResolver.parseStatusUrl(currentUrl)
-                val vid = XTwitterResolver.selectVideo(xt, xRef?.videoIndex ?: 0)
-                if (vid != null && vid.variants.isNotEmpty()) {
-                    Surface(
-                        color = palette.accentContainer,
-                        border = BorderStroke(1.dp, palette.accent.copy(alpha = 0.4f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = vid.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = palette.accentText,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${xt.channel} · ${vid.variants.joinToString(", ") { it.label }}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = palette.textSecondary
-                                    )
                                 }
-                                AstryxStatusBadge("X VIDEO READY", AstryxTone.Success)
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(
-                                    onClick = {
-                                        val picked = XTwitterResolver.selectVariant(vid.variants, formatQuality)
-                                        val canonical = currentUrl.ifBlank { xt.canonicalUrl }
-                                        onPlayMedia(
-                                            MediaPlayRequest(
-                                                id = "x:${xt.tweetId}",
-                                                title = vid.title,
-                                                subtitle = "${xt.channel} · ${picked.label}",
-                                                thumbnailUrl = vid.thumbnail ?: xt.thumbnail,
-                                                primaryUrl = picked.url,
-                                                fallbackUrl = RetrofitClient.browserStreamUrl(canonical, xt.referer),
-                                                kind = MediaKind.VIDEO,
-                                                isHls = HlsSegmentDownloader.looksLikeHlsUrl(picked.url),
-                                                referer = xt.referer,
-                                                variants = vid.variants,
-                                                onSaveToPhone = {
-                                                    phoneDownloadManager.saveXVideoToPhone(
-                                                        url = canonical,
-                                                        title = vid.title,
-                                                        formatPref = formatQuality,
-                                                        channel = xt.channel,
-                                                        referer = xt.referer
-                                                    )
-                                                    onShowMessage("Saving X video privately inside KV Download...")
-                                                }
-                                            )
-                                        )
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Text("Play", modifier = Modifier.padding(start = 4.dp))
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        val picked = XTwitterResolver.selectVariant(vid.variants, formatQuality)
-                                        val canonical = currentUrl.ifBlank { xt.canonicalUrl }
-                                        pendingDownload = PendingBrowserDownload(
-                                            label = vid.title,
-                                            items = listOf(
-                                                SniffedMedia(
-                                                    id = "x:${xt.tweetId}",
-                                                    url = picked.url,
-                                                    type = "video",
-                                                    format = "${picked.label} MP4",
-                                                    title = vid.title,
-                                                    thumbnail = vid.thumbnail ?: xt.thumbnail,
-                                                    source = "x_phone",
-                                                    resolution = picked.label,
-                                                    channel = xt.channel,
-                                                    isStream = HlsSegmentDownloader.looksLikeHlsUrl(picked.url),
-                                                    referer = xt.referer,
-                                                    variants = vid.variants
-                                                )
-                                            ),
-                                            canonicalServerUrl = canonical
-                                        )
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Text("Download", modifier = Modifier.padding(start = 4.dp))
-                                }
-                            }
+                            )
                         }
                     }
                 }
             }
 
             if (currentUrl.isBlank()) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    item {
-                        Text("Quick Bookmarks & AV01 Extractor", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
-                        Text(
-                            "Paste any av01.media URL or video ID below (works even on ISP-blocked Wi-Fi) — M3U8 streams resolve directly via CDN.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.textSecondary
-                        )
-                    }
+                val bookmarks = remember {
+                    listOf(
+                        QuickBookmark("Google", "https://www.google.com", "Web search", Icons.Default.Search, Color(0xFF2563EB)),
+                        QuickBookmark("YouTube", "https://m.youtube.com", "4K & playlists", Icons.Default.PlayArrow, Color(0xFFDC2626)),
+                        QuickBookmark("TikTok", "https://www.tiktok.com", "Reels & audio", Icons.Default.VideoLibrary, Color(0xFF1C1C1E)),
+                        QuickBookmark("X (Twitter)", "https://x.com", "Videos & GIFs", Icons.Default.PlayArrow, Color(0xFF18181B), badge = "HD"),
+                        QuickBookmark("Facebook", "https://m.facebook.com", "Reels & profiles", Icons.Default.Public, Color(0xFF1877F2)),
+                        QuickBookmark("AV01 Media", "https://av01.media", "HLS CDN extractor", Icons.Default.Radar, Color(0xFF4F46E5), badge = "HLS"),
+                        QuickBookmark("Tinhte.vn", "https://tinhte.vn", "Tech community", Icons.Default.Public, Color(0xFF0284C7)),
+                        QuickBookmark("SoundCloud", "https://soundcloud.com", "MP3 & mixes", Icons.Default.Audiotrack, Color(0xFFEA580C))
+                    )
+                }
+                val gridCols = if (windowState.widthDp >= 560) 3 else 2
 
-                    item {
-                        AstryxCard(emphasized = true, contentPadding = PaddingValues(12.dp)) {
-                            Text("AV01 Direct Video Extractor", style = MaterialTheme.typography.titleSmall, color = palette.accentText)
-                            OutlinedTextField(
-                                value = av01QuickInput,
-                                onValueChange = { av01QuickInput = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true,
-                                placeholder = { Text("Paste av01.media/jp/video/... URL or video ID (e.g. 226601)") }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .widthIn(max = 780.dp)
+                            .fillMaxSize(),
+                        contentPadding = PaddingValues(
+                            start = hPad,
+                            end = hPad,
+                            top = 12.dp,
+                            bottom = bottomChromePadding
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        item {
+                            AppleScreenHeader(
+                                title = "Browser",
+                                subtitle = "Sniff HLS streams, extract AV01 CDN, or capture web media"
                             )
-                            Button(
-                                onClick = {
-                                    val normalized = normalizeAv01QuickInput(av01QuickInput)
-                                    if (normalized == null) {
-                                        onShowMessage("Enter an av01.media video URL or numeric ID")
-                                    } else {
-                                        isResolvingQuickAv01 = true
-                                        addressInput = normalized
-                                        resolveAV01DirectOnPhone(normalized) { av ->
-                                            isResolvingQuickAv01 = false
-                                            onShowMessage("Resolved ${av.title} (${av.variants.size} M3U8 qualities)")
-                                        }
+                        }
+
+                        item {
+                            AstryxCard(emphasized = true) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    AppleSquircleIcon(
+                                        icon = Icons.Default.Radar,
+                                        backgroundColor = palette.accent,
+                                        size = 34.dp
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "AV01 Direct Extractor",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = palette.textPrimary
+                                        )
+                                        Text(
+                                            text = "Resolves M3U8 directly via CDN even when ISP blocks HTML",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.textSecondary
+                                        )
                                     }
-                                },
-                                enabled = av01QuickInput.isNotBlank() && !isResolvingQuickAv01,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                if (isResolvingQuickAv01) {
-                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = Color.White)
-                                } else {
-                                    Icon(Icons.Default.Radar, contentDescription = null, modifier = Modifier.size(16.dp))
                                 }
-                                Text(if (isResolvingQuickAv01) "Resolving CDN..." else "Extract AV01 M3U8", modifier = Modifier.padding(start = 6.dp))
+
+                                OutlinedTextField(
+                                    value = av01QuickInput,
+                                    onValueChange = { av01QuickInput = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = palette.muted.copy(alpha = 0.45f),
+                                        unfocusedContainerColor = palette.muted.copy(alpha = 0.45f),
+                                        focusedBorderColor = palette.accent,
+                                        unfocusedBorderColor = palette.borderSubtle
+                                    ),
+                                    placeholder = {
+                                        Text(
+                                            "av01.media/jp/video/... or ID (e.g. 226601)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.textMuted
+                                        )
+                                    }
+                                )
+
+                                ApplePrimaryButton(
+                                    text = if (isResolvingQuickAv01) "Resolving CDN..." else "Extract AV01 M3U8",
+                                    icon = Icons.Default.Radar,
+                                    loading = isResolvingQuickAv01,
+                                    enabled = av01QuickInput.isNotBlank() && !isResolvingQuickAv01,
+                                    onClick = {
+                                        val normalized = normalizeAv01QuickInput(av01QuickInput)
+                                        if (normalized == null) {
+                                            onShowMessage("Enter an av01.media video URL or numeric ID")
+                                        } else {
+                                            isResolvingQuickAv01 = true
+                                            addressInput = normalized
+                                            resolveAV01DirectOnPhone(normalized) { av ->
+                                                isResolvingQuickAv01 = false
+                                                onShowMessage("Resolved ${av.title} (${av.variants.size} qualities)")
+                                            }
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
                             }
                         }
-                    }
 
-                    val bookmarks = listOf(
-                        Triple("Google Search", "https://www.google.com", false),
-                        Triple("X (Twitter)", "https://x.com", false),
-                        Triple("YouTube", "https://m.youtube.com", false),
-                        Triple("TikTok", "https://www.tiktok.com", false),
-                        Triple("AV01 Media", "https://av01.media", false),
-                        Triple("Tinhte.vn", "https://tinhte.vn", false),
-                        Triple("SoundCloud", "https://soundcloud.com", false)
-                    )
+                        item {
+                            Text(
+                                text = "FAVORITES",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    letterSpacing = 0.7.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = palette.textMuted,
+                                modifier = Modifier.padding(horizontal = 4.dp)
+                            )
+                        }
 
-                    items(bookmarks) { (title, url, proxyRecommended) ->
-                        AstryxCard(
-                            onClick = {
-                                useServerProxy = proxyRecommended
-                                loadTarget(url, forceProxy = proxyRecommended)
-                            },
-                            contentPadding = PaddingValues(14.dp)
-                        ) {
+                        items(bookmarks.chunked(gridCols)) { rowItems ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(Icons.Default.Language, contentDescription = null, tint = palette.accent)
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(title, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
-                                    Text(url, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                                rowItems.forEach { bm ->
+                                    AstryxCard(
+                                        onClick = { loadTarget(bm.url, forceProxy = false) },
+                                        contentPadding = PaddingValues(12.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            AppleSquircleIcon(
+                                                icon = bm.icon,
+                                                backgroundColor = bm.color,
+                                                size = 34.dp
+                                            )
+                                            if (bm.badge != null) {
+                                                AstryxStatusBadge(bm.badge, AstryxTone.Accent)
+                                            }
+                                        }
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = bm.title,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = palette.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = bm.subtitle,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = palette.textSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
                                 }
-                                if (url.contains("av01")) {
-                                    AstryxStatusBadge("M3U8 HLS", AstryxTone.Accent)
+                                repeat(gridCols - rowItems.size) {
+                                    Spacer(Modifier.weight(1f))
                                 }
                             }
                         }
@@ -1560,6 +1723,7 @@ fun InAppBrowserScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
+                        .padding(bottom = webBottomPad)
                         .background(palette.surface)
                 ) {
                     val bgArgb = palette.surface.toArgb()
@@ -1604,12 +1768,8 @@ fun InAppBrowserScreen(
                                         detectPlayablePageItem(pageUrl, null)?.let { mergeSniffed(listOf(it)) }
                                         if (AV01Resolver.isAV01Url(pageUrl) && resolvedAV01?.videoId != AV01Resolver.parseVideoIdAndSlug(pageUrl)?.first) {
                                             resolveAV01DirectOnPhone(pageUrl)
-                                        }
-                                        val xRef = XTwitterResolver.parseStatusUrl(pageUrl)
-                                        if (xRef != null && resolvedX?.tweetId != xRef.tweetId) {
+                                        } else if (XTwitterResolver.isXStatusUrl(pageUrl) && resolvedX?.tweetId != XTwitterResolver.parseStatusUrl(pageUrl)?.tweetId) {
                                             resolveXDirectOnPhone(pageUrl)
-                                        } else if (xRef == null) {
-                                            resolvedX = null
                                         }
                                     }
                                 },
@@ -1620,11 +1780,8 @@ fun InAppBrowserScreen(
                                         currentUrl = updatedUrl
                                         addressInput = updatedUrl
                                         detectPlayablePageItem(updatedUrl, view.title)?.let { mergeSniffed(listOf(it)) }
-                                        val xRef = XTwitterResolver.parseStatusUrl(updatedUrl)
-                                        if (xRef != null && resolvedX?.tweetId != xRef.tweetId) {
+                                        if (XTwitterResolver.isXStatusUrl(updatedUrl) && resolvedX?.tweetId != XTwitterResolver.parseStatusUrl(updatedUrl)?.tweetId) {
                                             resolveXDirectOnPhone(updatedUrl)
-                                        } else if (xRef == null) {
-                                            resolvedX = null
                                         }
                                         view.evaluateJavascript(INJECTED_SNIFFER_JS, null)
                                     }
@@ -1663,11 +1820,11 @@ fun InAppBrowserScreen(
                                 .padding(20.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            AstryxCard(emphasized = true, modifier = Modifier.fillMaxWidth()) {
+                            AstryxCard(emphasized = true, modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth()) {
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
                                     CircularProgressIndicator(color = palette.accent)
                                     Text(
@@ -1683,28 +1840,26 @@ fun InAppBrowserScreen(
                                         } else {
                                             "Connecting via ${if (useServerProxy) "Server Proxy" else "Direct Mode"}..."
                                         },
-                                        style = MaterialTheme.typography.bodySmall,
+                                        style = MaterialTheme.typography.bodySmall.tabular(),
                                         color = palette.textSecondary
                                     )
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedButton(
+                                        AppleTonalButton(
+                                            text = if (useServerProxy) "Direct Mode" else "Proxy Mode",
                                             onClick = {
                                                 val next = !useServerProxy
                                                 useServerProxy = next
                                                 loadTarget(currentUrl, forceProxy = next)
                                             }
-                                        ) {
-                                            Text(if (useServerProxy) "Try Direct Mode" else "Try Proxy Mode")
-                                        }
-                                        OutlinedButton(
+                                        )
+                                        AppleTonalButton(
+                                            text = "Cancel",
                                             onClick = {
                                                 webViewRef?.stopLoading()
                                                 isLoadingPage = false
                                                 pageLoadTimedOut = true
                                             }
-                                        ) {
-                                            Text("Cancel")
-                                        }
+                                        )
                                     }
                                 }
                             }
@@ -1720,7 +1875,7 @@ fun InAppBrowserScreen(
                                 .padding(16.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            AstryxCard(emphasized = true, modifier = Modifier.fillMaxWidth()) {
+                            AstryxCard(emphasized = true, modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth()) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -1728,12 +1883,12 @@ fun InAppBrowserScreen(
                                     Icon(Icons.Default.WifiOff, contentDescription = null, tint = palette.warning, modifier = Modifier.size(28.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = if (pageLoadTimedOut) "Site timed out or ISP-blocked" else "Page could not load",
+                                            text = if (pageLoadTimedOut) "Site timed out or blocked" else "Page could not load",
                                             style = MaterialTheme.typography.titleMedium,
                                             color = palette.textPrimary
                                         )
                                         Text(
-                                            text = pageErrorText ?: "No response within 12s from ${Uri.parse(currentUrl).host ?: currentUrl}. Your ISP may block HTTPS/TLS directly.",
+                                            text = pageErrorText ?: "No response within 12s from ${Uri.parse(currentUrl).host ?: currentUrl}.",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = palette.textSecondary
                                         )
@@ -1744,35 +1899,33 @@ fun InAppBrowserScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Button(
-                                        onClick = { loadTarget(currentUrl, forceProxy = useServerProxy) },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Text("Retry", modifier = Modifier.padding(start = 4.dp))
-                                    }
-                                    OutlinedButton(
+                                    ApplePrimaryButton(
+                                        text = "Retry",
+                                        icon = Icons.Default.Refresh,
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { loadTarget(currentUrl, forceProxy = useServerProxy) }
+                                    )
+                                    AppleTonalButton(
+                                        text = if (useServerProxy) "Direct" else "Server Proxy",
+                                        icon = Icons.Default.Shield,
+                                        modifier = Modifier.weight(1f),
                                         onClick = {
                                             val next = !useServerProxy
                                             useServerProxy = next
                                             loadTarget(currentUrl, forceProxy = next)
-                                        },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Icon(Icons.Default.Shield, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Text(if (useServerProxy) "Direct Mode" else "Server Proxy", modifier = Modifier.padding(start = 4.dp))
-                                    }
+                                        }
+                                    )
                                 }
 
                                 if (isAv01Site) {
-                                    HorizontalDivider(color = palette.borderSubtle)
+                                    HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
                                     Text(
-                                        text = "AV01 CDN Extractor (bypasses av01.media HTML block)",
+                                        text = "AV01 CDN Extractor",
                                         style = MaterialTheme.typography.titleSmall,
                                         color = palette.accentText
                                     )
                                     Text(
-                                        text = "When your ISP blocks av01.media web pages, paste any AV01 video URL or numeric ID below to stream & download M3U8 directly from iw01.xyz CDN.",
+                                        text = "Bypass ISP blocks by resolving M3U8 directly from iw01.xyz CDN.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = palette.textSecondary
                                     )
@@ -1781,9 +1934,14 @@ fun InAppBrowserScreen(
                                         onValueChange = { av01QuickInput = it },
                                         modifier = Modifier.fillMaxWidth(),
                                         singleLine = true,
+                                        shape = RoundedCornerShape(12.dp),
                                         placeholder = { Text("av01.media/jp/video/226601 or 226601") }
                                     )
-                                    Button(
+                                    ApplePrimaryButton(
+                                        text = "Extract AV01 Video",
+                                        icon = Icons.Default.Radar,
+                                        enabled = !isResolvingQuickAv01 && (av01QuickInput.isNotBlank() || AV01Resolver.isAV01Url(currentUrl)),
+                                        modifier = Modifier.fillMaxWidth(),
                                         onClick = {
                                             val candidate = normalizeAv01QuickInput(av01QuickInput)
                                                 ?: normalizeAv01QuickInput(currentUrl)
@@ -1795,16 +1953,11 @@ fun InAppBrowserScreen(
                                                     isResolvingQuickAv01 = false
                                                     pageErrorText = null
                                                     pageLoadTimedOut = false
-                                                    onShowMessage("Resolved ${av.title} — tap Play or Download above")
+                                                    onShowMessage("Resolved ${av.title} — tap Play or Download")
                                                 }
                                             }
-                                        },
-                                        enabled = !isResolvingQuickAv01 && (av01QuickInput.isNotBlank() || AV01Resolver.isAV01Url(currentUrl)),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Icon(Icons.Default.Radar, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Text("Extract AV01 Video Now", modifier = Modifier.padding(start = 6.dp))
-                                    }
+                                        }
+                                    )
                                 }
                             }
                         }
@@ -1826,54 +1979,88 @@ fun InAppBrowserScreen(
         }
     }
 
-    if (windowState.isTwoPane) {
-        // Tablet / Foldable 2-Pane Split: Live Browser (Left) + Docked Live Sniffer Panel (Right)
-        Row(modifier = Modifier.fillMaxSize()) {
-            BrowserViewportPane(
-                modifier = Modifier
-                    .weight(0.58f)
-                    .fillMaxHeight()
-            )
-            VerticalDivider(color = palette.borderSubtle)
-            Box(
-                modifier = Modifier
-                    .weight(0.42f)
-                    .fillMaxHeight()
-                    .background(palette.surface)
-                    .padding(top = 12.dp)
-            ) {
-                SnifferPanelContent(modifier = Modifier.fillMaxSize(), compactSheet = false)
+    when {
+        windowState.isTabletop -> {
+            Column(modifier = Modifier.fillMaxSize()) {
+                BrowserViewportPane(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(windowState.tabletopTopPaneHeightDp.dp)
+                )
+                HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .background(palette.surface)
+                        .padding(top = 10.dp)
+                ) {
+                    SnifferPanelContent(modifier = Modifier.fillMaxSize(), compactSheet = false)
+                }
             }
         }
-    } else {
-        BrowserViewportPane(modifier = Modifier.fillMaxSize())
-    }
 
-    if (showSnifferSheet && !windowState.isTwoPane) {
-        ModalBottomSheet(
-            onDismissRequest = { showSnifferSheet = false },
-            containerColor = palette.surface
-        ) {
-            SnifferPanelContent(compactSheet = true)
+        windowState.isTwoPane -> {
+            val leftWeight = if (windowState.isBook) windowState.bookLeadingPaneWeight else 0.62f
+            val rightWeight = (1f - leftWeight).coerceAtLeast(0.32f)
+
+            Row(modifier = Modifier.fillMaxSize()) {
+                BrowserViewportPane(
+                    modifier = Modifier
+                        .weight(leftWeight)
+                        .fillMaxHeight()
+                )
+                if (windowState.isBook) {
+                    Spacer(Modifier.width(windowState.hingeGapDp.dp))
+                } else {
+                    VerticalDivider(thickness = 0.5.dp, color = palette.divider)
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(rightWeight)
+                        .fillMaxHeight()
+                        .background(palette.surface)
+                        .padding(top = 12.dp)
+                ) {
+                    SnifferPanelContent(modifier = Modifier.fillMaxSize(), compactSheet = false)
+                }
+            }
+        }
+
+        else -> {
+            BrowserViewportPane(modifier = Modifier.fillMaxSize())
         }
     }
 
-    // Unified Destination Chooser: NAS (Server) vs This Phone (Private App Vault)
+    if (showSnifferSheet && !windowState.isTwoPane && !windowState.isTabletop) {
+        ModalBottomSheet(
+            onDismissRequest = { showSnifferSheet = false },
+            containerColor = palette.elevated
+        ) {
+            Box(modifier = Modifier.navigationBarsPadding()) {
+                SnifferPanelContent(compactSheet = true)
+            }
+        }
+    }
+
     pendingDownload?.let { req ->
+        val qualityKeys = listOf("highest", "1080p", "720p", "audio")
+        val qualityLabels = listOf("Best", "1080p", "720p", "MP3")
         ModalBottomSheet(
             onDismissRequest = { pendingDownload = null },
-            containerColor = palette.surface
+            containerColor = palette.elevated
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Choose Download Destination",
-                    style = MaterialTheme.typography.titleMedium,
+                    text = "Choose Destination",
+                    style = MaterialTheme.typography.titleLarge,
                     color = palette.textPrimary
                 )
                 Text(
@@ -1884,20 +2071,12 @@ fun InAppBrowserScreen(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    listOf("highest" to "Best Quality", "1080p" to "1080p", "720p" to "720p", "audio" to "MP3 Audio").forEach { (q, lbl) ->
-                        FilterChip(
-                            selected = formatQuality == q,
-                            onClick = { formatQuality = q },
-                            label = { Text(lbl) }
-                        )
-                    }
-                }
+                AppleSegmentedControl(
+                    items = qualityLabels,
+                    selectedIndex = qualityKeys.indexOf(formatQuality).coerceAtLeast(0),
+                    onSelect = { idx -> formatQuality = qualityKeys[idx] },
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 AstryxCard(
                     emphasized = true,
@@ -1909,25 +2088,24 @@ fun InAppBrowserScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.CloudUpload,
-                            contentDescription = null,
-                            tint = palette.accent,
-                            modifier = Modifier.size(28.dp)
+                        AppleSquircleIcon(
+                            icon = Icons.Default.CloudUpload,
+                            backgroundColor = palette.accent,
+                            size = 38.dp
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "NAS (Server)",
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.titleMedium,
                                 color = palette.textPrimary
                             )
                             Text(
-                                text = "Queue download on ${RetrofitClient.getBaseUrl().removePrefix("https://").removePrefix("http://")} with yt-dlp & folder organization",
+                                text = "Queue on ${RetrofitClient.getBaseUrl().removePrefix("https://").removePrefix("http://")} with automatic organization",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.textSecondary
                             )
                         }
-                        AstryxStatusBadge("NAS", AstryxTone.Accent)
+                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = palette.textMuted)
                     }
                 }
 
@@ -1940,25 +2118,24 @@ fun InAppBrowserScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Lock,
-                            contentDescription = null,
-                            tint = palette.success,
-                            modifier = Modifier.size(28.dp)
+                        AppleSquircleIcon(
+                            icon = Icons.Default.Lock,
+                            backgroundColor = palette.success,
+                            size = 38.dp
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Phone (Private Vault)",
-                                style = MaterialTheme.typography.titleSmall,
+                                style = MaterialTheme.typography.titleMedium,
                                 color = palette.textPrimary
                             )
                             Text(
-                                text = "Save directly inside KV Download only — hidden from Gallery and other apps",
+                                text = "Save privately inside KV Download — hidden from Gallery and other apps",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.textSecondary
                             )
                         }
-                        AstryxStatusBadge("PRIVATE", AstryxTone.Success)
+                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = palette.textMuted)
                     }
                 }
             }
@@ -2125,7 +2302,6 @@ private fun configureWebView(
                     }
                 }
 
-                // DoH fallback fetch for ISP DNS-blocked hosts
                 val host = request.url?.host?.lowercase()
                 if (!host.isNullOrBlank() && dohFallbackHosts.contains(host) && request.method.equals("GET", ignoreCase = true)) {
                     try {

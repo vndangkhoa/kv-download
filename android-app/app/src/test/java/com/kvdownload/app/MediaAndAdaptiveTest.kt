@@ -9,7 +9,9 @@ import com.kvdownload.app.api.XStatusRef
 import com.kvdownload.app.api.XTwitterResolver
 import com.kvdownload.app.storage.HlsSegmentDownloader
 import com.kvdownload.app.ui.adaptive.FoldPosture
+import com.kvdownload.app.ui.adaptive.FormFactor
 import com.kvdownload.app.ui.adaptive.HingeRectDp
+import com.kvdownload.app.ui.adaptive.NavigationLayout
 import com.kvdownload.app.ui.adaptive.WidthClass
 import com.kvdownload.app.ui.adaptive.computeWindowState
 import com.kvdownload.app.ui.screens.detectPlayablePageItem
@@ -146,6 +148,31 @@ class MediaAndAdaptiveTest {
         assertTrue(tabletLandscape.isTwoPane)
         assertEquals(3, tabletLandscape.queueGridColumns)
         assertEquals(4, tabletLandscape.galleryColumns)
+        assertEquals(NavigationLayout.CollapsibleSidebar, tabletLandscape.navigationLayout)
+        assertEquals(FormFactor.Desktop, tabletLandscape.formFactor)
+        assertTrue(tabletLandscape.defaultSidebarExpanded)
+
+        val foldableUnfolded = computeWindowState(widthDp = 690, heightDp = 829)
+        assertEquals(WidthClass.Medium, foldableUnfolded.widthClass)
+        assertEquals(FormFactor.FoldableUnfolded, foldableUnfolded.formFactor)
+        assertEquals(NavigationLayout.BottomTabBar, foldableUnfolded.navigationLayout)
+
+        val bookWithHinge = computeWindowState(
+            widthDp = 840,
+            heightDp = 673,
+            isHalfOpened = true,
+            isHorizontalHinge = false,
+            hingeBoundsDp = HingeRectDp(408, 0, 432, 673)
+        )
+        assertEquals(24, bookWithHinge.hingeGapDp)
+        assertTrue(bookWithHinge.bookLeadingPaneWeight in 0.45f..0.52f)
+        assertEquals(FormFactor.FoldableUnfolded, bookWithHinge.formFactor)
+
+        val desktopWide = computeWindowState(widthDp = 1706, heightDp = 960)
+        assertTrue(desktopWide.isDesktop)
+        assertEquals(FormFactor.Desktop, desktopWide.formFactor)
+        assertEquals(NavigationLayout.CollapsibleSidebar, desktopWide.navigationLayout)
+        assertEquals(28, desktopWide.contentHorizontalPaddingDp)
     }
 
     @Test

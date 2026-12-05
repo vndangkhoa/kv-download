@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,8 +15,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -27,6 +31,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.PlaylistAddCheck
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -37,34 +43,26 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PlaylistAddCheck
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SaveAlt
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -80,6 +78,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -101,14 +100,21 @@ import com.kvdownload.app.player.MediaKind
 import com.kvdownload.app.player.MediaPlayRequest
 import com.kvdownload.app.storage.HlsSegmentDownloader
 import com.kvdownload.app.storage.PhoneDownloadManager
+import com.kvdownload.app.ui.adaptive.LocalBottomChromePadding
 import com.kvdownload.app.ui.adaptive.LocalWindowState
+import com.kvdownload.app.ui.components.AppleIconPillButton
+import com.kvdownload.app.ui.components.ApplePrimaryButton
+import com.kvdownload.app.ui.components.AppleScreenHeader
+import com.kvdownload.app.ui.components.AppleSearchField
+import com.kvdownload.app.ui.components.AppleSegmentedControl
+import com.kvdownload.app.ui.components.AppleTonalButton
 import com.kvdownload.app.ui.components.AstryxCard
-import com.kvdownload.app.ui.components.AstryxGradientButton
 import com.kvdownload.app.ui.components.AstryxMediaThumbnail
 import com.kvdownload.app.ui.components.AstryxStatPill
 import com.kvdownload.app.ui.components.AstryxStatusBadge
 import com.kvdownload.app.ui.components.AstryxTone
 import com.kvdownload.app.ui.theme.LocalAstryxPalette
+import com.kvdownload.app.ui.theme.tabular
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -142,10 +148,13 @@ fun DownloadCenterScreen(
     onPlayMedia: (MediaPlayRequest) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val clipboardManager = LocalClipboardManager.current
     val windowState = LocalWindowState.current
+    val bottomChromePadding = LocalBottomChromePadding.current
     val palette = LocalAstryxPalette.current
+    val hPad = windowState.contentHorizontalPaddingDp.dp
 
     val savedFiles by phoneDownloadManager.savedFiles.collectAsState()
     val phoneTransfers by phoneDownloadManager.transfers.collectAsState()
@@ -161,16 +170,15 @@ fun DownloadCenterScreen(
     var sortBy by remember { mutableStateOf("newest") }
     var showSortMenu by remember { mutableStateOf(false) }
 
-    // Playlist / Channel inspector state
     var showScanSheet by remember { mutableStateOf(false) }
     var scanLoading by remember { mutableStateOf(false) }
-    var scanJob by remember { mutableStateOf<Job?>(null) }
-    var scanAutoSelect by remember { mutableStateOf(true) }
     var scanTitle by remember { mutableStateOf("Channel / Playlist") }
     var scanChannel by remember { mutableStateOf("") }
     var scanEntries by remember { mutableStateOf<List<ScanEntry>>(emptyList()) }
     var scanSelectedUrls by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var scanAutoSelect by remember { mutableStateOf(true) }
     var scanError by remember { mutableStateOf<String?>(null) }
+    var scanJob by remember { mutableStateOf<Job?>(null) }
 
     val expandedGroups = remember { mutableStateMapOf<String, Boolean>() }
     var pendingGroupDelete by remember { mutableStateOf<TaskGroup?>(null) }
@@ -195,6 +203,10 @@ fun DownloadCenterScreen(
     val directXUrl = remember(parsedUrls) {
         parsedUrls.firstOrNull { u -> XTwitterResolver.isXStatusUrl(u) }
     }
+
+    val activeCount = remember(tasks) { tasks.count { it.status == "downloading" || it.status == "queued" } }
+    val doneCount = remember(tasks) { tasks.count { it.status == "completed" } }
+    val failedCount = remember(tasks) { tasks.count { it.status == "failed" || it.status == "cancelled" } }
 
     val filteredTasks = remember(tasks, statusFilter, searchQuery, sortBy) {
         val q = searchQuery.trim().lowercase()
@@ -229,133 +241,101 @@ fun DownloadCenterScreen(
         scanJob?.cancel()
         showScanSheet = true
         scanLoading = true
-        scanAutoSelect = true
         scanError = null
         scanTitle = "Channel / Playlist"
         scanChannel = ""
         scanEntries = emptyList()
         scanSelectedUrls = emptySet()
-
+        scanAutoSelect = true
         scanJob = scope.launch {
-            val collected = ArrayList<ScanEntry>()
-            val seenUrls = HashSet<String>()
-            val seenIds = HashSet<String>()
-            var streamChannel = ""
-            var doneError: String? = null
-            var lastFlushMs = 0L
-
-            suspend fun flushCollected() {
-                val snapshot = collected.toList()
-                withContext(Dispatchers.Main) {
-                    scanEntries = snapshot
-                    if (scanAutoSelect) {
-                        val nextSel = HashSet<String>(scanSelectedUrls)
-                        for (e in snapshot) {
-                            val u = e.resolvedUrl()
-                            if (u.isNotBlank()) nextSel.add(u)
-                        }
-                        scanSelectedUrls = nextSel
-                    }
-                }
-            }
-
             try {
-                withContext(Dispatchers.IO) {
+                val streamOk = withContext(Dispatchers.IO) {
                     val req = Request.Builder()
                         .url(RetrofitClient.scanStreamUrl(targetUrl))
                         .header("Accept", "text/event-stream")
                         .build()
-
-                    RetrofitClient.sseHttpClient.newCall(req).execute().use { resp ->
+                    val call = RetrofitClient.sseHttpClient.newCall(req)
+                    coroutineContext[Job]?.invokeOnCompletion { call.cancel() }
+                    call.execute().use { resp ->
                         if (!resp.isSuccessful) {
-                            throw IllegalStateException("HTTP ${resp.code}")
+                            return@withContext false
                         }
-                        val reader = resp.body?.charStream()?.buffered()
-                            ?: throw IllegalStateException("Empty stream body")
-                        var line: String?
-                        while (reader.readLine().also { line = it } != null) {
-                            val trimmed = line?.trim().orEmpty()
-                            if (!trimmed.startsWith("data:")) continue
-                            val payload = trimmed.removePrefix("data:").trim()
-                            if (payload.isBlank()) continue
-                            val evt = try {
-                                JSONObject(payload)
-                            } catch (_: Exception) {
-                                continue
-                            }
-                            when (evt.optString("type")) {
+                        val source = resp.body?.source() ?: return@withContext false
+                        val accumulated = mutableListOf<ScanEntry>()
+                        val seenUrls = hashSetOf<String>()
+                        while (!source.exhausted()) {
+                            val line = source.readUtf8Line() ?: break
+                            if (!line.startsWith("data:")) continue
+                            val raw = line.removePrefix("data:").trim()
+                            if (raw.isBlank()) continue
+                            val obj = runCatching { JSONObject(raw) }.getOrNull() ?: continue
+                            when (obj.optString("type")) {
                                 "meta" -> {
-                                    val t = evt.optString("title").takeIf { it.isNotBlank() }
-                                    val ch = evt.optString("channel").takeIf { it.isNotBlank() }
-                                        ?: evt.optString("uploader").takeIf { it.isNotBlank() }
-                                    if (!ch.isNullOrBlank()) streamChannel = ch
+                                    val t = obj.optString("title").takeIf { it.isNotBlank() }
+                                    val c = obj.optString("channel").ifBlank { obj.optString("uploader") }
                                     withContext(Dispatchers.Main) {
                                         if (t != null) scanTitle = t
-                                        if (ch != null) scanChannel = ch
+                                        if (c.isNotBlank()) scanChannel = c
                                     }
                                 }
                                 "item" -> {
-                                    val obj = evt.optJSONObject("entry") ?: continue
-                                    val rawUrl = obj.optString("url").ifBlank { obj.optString("webpage_url") }
-                                    val id = obj.optString("id").ifBlank { rawUrl }
-                                    val finalUrl = rawUrl.ifBlank { id }
-                                    if (finalUrl.isBlank() || seenUrls.contains(finalUrl) || seenIds.contains(id)) {
-                                        continue
-                                    }
-                                    seenUrls.add(finalUrl)
-                                    seenIds.add(id)
-
-                                    val durStr = obj.optString("durationString").takeIf { it.isNotBlank() }
-                                        ?: obj.optString("duration_string").takeIf { it.isNotBlank() }
-                                        ?: formatSecondsDuration(obj.optDouble("duration", 0.0))
-
+                                    val e = obj.optJSONObject("entry") ?: continue
+                                    val entryUrl = e.optString("url").ifBlank { e.optString("webpage_url") }
+                                    if (entryUrl.isBlank() || !seenUrls.add(entryUrl)) continue
+                                    val durNum = e.optDouble("duration", Double.NaN)
+                                    val durStr = e.optString("duration_string").takeIf { it.isNotBlank() }
+                                        ?: e.optString("durationString").takeIf { it.isNotBlank() }
+                                        ?: if (!durNum.isNaN() && durNum > 0) formatSecondsDuration(durNum.toLong()) else null
                                     val entry = ScanEntry(
-                                        id = id,
-                                        url = obj.optString("url"),
-                                        webpage_url = obj.optString("webpage_url").takeIf { it.isNotBlank() },
-                                        title = obj.optString("title").ifBlank { finalUrl },
+                                        id = e.optString("id").ifBlank { entryUrl },
+                                        url = entryUrl,
+                                        webpage_url = e.optString("webpage_url").takeIf { it.isNotBlank() },
+                                        title = e.optString("title").ifBlank { entryUrl },
                                         durationString = durStr,
-                                        thumbnail = obj.optString("thumbnail").takeIf { it.isNotBlank() },
-                                        uploader = obj.optString("uploader").takeIf { it.isNotBlank() },
-                                        channel = obj.optString("channel").takeIf { it.isNotBlank() }
-                                            ?: streamChannel.takeIf { it.isNotBlank() },
-                                        infoJsonPath = obj.optString("infoJsonPath").takeIf { it.isNotBlank() }
-                                            ?: obj.optString("info_json_path").takeIf { it.isNotBlank() }
+                                        thumbnail = e.optString("thumbnail").takeIf { it.isNotBlank() },
+                                        uploader = e.optString("uploader").takeIf { it.isNotBlank() },
+                                        channel = e.optString("channel").takeIf { it.isNotBlank() },
+                                        infoJsonPath = e.optString("infoJsonPath").takeIf { it.isNotBlank() }
                                     )
-                                    collected.add(entry)
-                                    val now = System.currentTimeMillis()
-                                    if (collected.size <= 15 || collected.size % 5 == 0 || now - lastFlushMs >= 150L) {
-                                        lastFlushMs = now
-                                        flushCollected()
+                                    accumulated.add(entry)
+                                    val snapshot = accumulated.toList()
+                                    withContext(Dispatchers.Main) {
+                                        scanEntries = snapshot
+                                        if (scanAutoSelect) {
+                                            scanSelectedUrls = scanSelectedUrls + entry.resolvedUrl()
+                                        }
                                     }
                                 }
                                 "done" -> {
-                                    doneError = evt.optString("error").takeIf { it.isNotBlank() }
+                                    val errMsg = obj.optString("error").takeIf { it.isNotBlank() }
+                                    withContext(Dispatchers.Main) {
+                                        if (errMsg != null && accumulated.isEmpty()) {
+                                            scanError = errMsg
+                                        }
+                                    }
+                                    break
                                 }
                             }
                         }
+                        true
                     }
                 }
 
-                flushCollected()
-
-                if (collected.isEmpty()) {
+                if (!streamOk) {
                     val res = RetrofitClient.getApi().scanUrl(targetUrl, start = 1, limit = 500)
-                    val scanData = res.scan ?: res
-                    val scanErr = res.error ?: scanData.error ?: doneError
-                    if (!scanErr.isNullOrBlank()) {
-                        scanError = scanErr
+                    if (!res.error.isNullOrBlank()) {
+                        scanError = res.error
                     } else {
-                        scanTitle = scanData.title ?: scanData.playlistTitle ?: "Channel / Playlist"
-                        scanChannel = scanData.channel ?: scanData.uploader ?: ""
-                        val list = scanData.entries.orEmpty().ifEmpty {
-                            val u = scanData.webpage_url ?: targetUrl
+                        scanTitle = res.title ?: res.playlistTitle ?: "Channel / Playlist"
+                        scanChannel = res.channel ?: res.uploader ?: ""
+                        val list = res.entries.orEmpty().ifEmpty {
+                            val u = res.webpage_url ?: targetUrl
                             listOf(
                                 ScanEntry(
-                                    id = scanData.id ?: "single",
+                                    id = res.id ?: "single",
                                     url = u,
-                                    title = scanData.title ?: u,
-                                    thumbnail = scanData.thumbnail,
+                                    title = res.title ?: u,
+                                    thumbnail = res.thumbnail,
                                     channel = scanChannel
                                 )
                             )
@@ -363,38 +343,14 @@ fun DownloadCenterScreen(
                         scanEntries = list
                         scanSelectedUrls = list.map { it.resolvedUrl() }.toSet()
                     }
+                } else if (scanEntries.isEmpty() && scanError == null) {
+                    scanError = "No playable items found for this link"
                 }
-            } catch (ce: CancellationException) {
-                throw ce
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (collected.isEmpty()) {
-                    try {
-                        val res = RetrofitClient.getApi().scanUrl(targetUrl, start = 1, limit = 500)
-                        val scanData = res.scan ?: res
-                        val scanErr = res.error ?: scanData.error
-                        if (!scanErr.isNullOrBlank()) {
-                            scanError = scanErr
-                        } else {
-                            scanTitle = scanData.title ?: scanData.playlistTitle ?: "Channel / Playlist"
-                            scanChannel = scanData.channel ?: scanData.uploader ?: ""
-                            val list = scanData.entries.orEmpty().ifEmpty {
-                                val u = scanData.webpage_url ?: targetUrl
-                                listOf(
-                                    ScanEntry(
-                                        id = scanData.id ?: "single",
-                                        url = u,
-                                        title = scanData.title ?: u,
-                                        thumbnail = scanData.thumbnail,
-                                        channel = scanChannel
-                                    )
-                                )
-                            }
-                            scanEntries = list
-                            scanSelectedUrls = list.map { it.resolvedUrl() }.toSet()
-                        }
-                    } catch (fbErr: Exception) {
-                        scanError = fbErr.message ?: e.message ?: "Scan failed"
-                    }
+                if (scanEntries.isEmpty()) {
+                    scanError = e.message ?: "Scan failed"
                 }
             } finally {
                 scanLoading = false
@@ -431,379 +387,400 @@ fun DownloadCenterScreen(
     }
 
     @Composable
-    fun ComposerAndFiltersBlock(includeStats: Boolean = true) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (includeStats) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    AstryxStatPill("Queue", "${tasks.size}", AstryxTone.Accent)
-                    AstryxStatPill(
-                        "Active",
-                        "${tasks.count { it.status == "downloading" || it.status == "queued" }}",
-                        AstryxTone.Info
+    fun TelemetryRow() {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            AstryxStatPill("Active", "$activeCount", AstryxTone.Accent, modifier = Modifier.weight(1f))
+            AstryxStatPill("Done", "$doneCount", AstryxTone.Success, modifier = Modifier.weight(1f))
+            AstryxStatPill("Vault", "${savedFiles.size}", AstryxTone.Info, modifier = Modifier.weight(1f))
+        }
+    }
+
+    @Composable
+    fun ComposerCard() {
+        AstryxCard(emphasized = parsedUrls.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "New Download",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.textPrimary
                     )
-                    AstryxStatPill("Done", "${tasks.count { it.status == "completed" }}", AstryxTone.Success)
-                    AstryxStatPill("On Phone", "${savedFiles.size}", AstryxTone.Success)
+                    Text(
+                        text = "Paste links, playlists, AV01 or .m3u8 streams",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textSecondary
+                    )
+                }
+                if (directHlsOrAv01Url != null) {
+                    AstryxStatusBadge(
+                        text = if (AV01Resolver.isAV01Url(directHlsOrAv01Url)) "AV01 HLS" else "M3U8",
+                        tone = AstryxTone.Accent,
+                        showDot = true
+                    )
+                } else if (directXUrl != null) {
+                    AstryxStatusBadge(
+                        text = "X VIDEO",
+                        tone = AstryxTone.Accent,
+                        showDot = true
+                    )
                 }
             }
 
-            AstryxCard(emphasized = parsedUrls.isNotEmpty()) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "Add Media, X, AV01, or Channel Links",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = palette.textPrimary
-                        )
-                        Text(
-                            "Supports X / Twitter, YouTube, TikTok, .m3u8 HLS & AV01",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.textSecondary
-                        )
-                    }
-                    if (directHlsOrAv01Url != null) {
-                        AstryxStatusBadge(
-                            text = if (AV01Resolver.isAV01Url(directHlsOrAv01Url)) "AV01 HLS" else "M3U8 HLS",
-                            tone = AstryxTone.Accent
-                        )
-                    } else if (directXUrl != null) {
-                        AstryxStatusBadge(
-                            text = "X VIDEO",
-                            tone = AstryxTone.Accent
-                        )
-                    }
+            OutlinedTextField(
+                value = urlText,
+                onValueChange = { urlText = it },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 2,
+                maxLines = 4,
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = palette.muted.copy(alpha = 0.45f),
+                    unfocusedContainerColor = palette.muted.copy(alpha = 0.45f),
+                    focusedBorderColor = palette.accent,
+                    unfocusedBorderColor = palette.borderSubtle
+                ),
+                placeholder = {
+                    Text(
+                        "https://... (one URL per line)",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.textMuted
+                    )
                 }
+            )
 
-                OutlinedTextField(
-                    value = urlText,
-                    onValueChange = { urlText = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 2,
-                    maxLines = 5,
-                    placeholder = {
-                        Text("Paste URLs (one per line) — X / Twitter, YouTube, TikTok, AV01, .m3u8...")
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AppleTonalButton(
+                    text = "Paste",
+                    icon = Icons.Default.ContentPaste,
+                    onClick = {
+                        clipboardManager.getText()?.text?.let { clip ->
+                            val clean = clip.trim()
+                            urlText = if (urlText.isBlank()) clean else "$urlText\n$clean"
+                        }
                     }
                 )
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            clipboardManager.getText()?.text?.let { clip ->
-                                val clean = clip.trim()
-                                urlText = if (urlText.isBlank()) clean else "$urlText\n$clean"
-                            }
-                        }
+                Box {
+                    AppleTonalButton(
+                        text = formatLabel(selectedFormat),
+                        icon = Icons.Default.Tune,
+                        onClick = { showFormatMenu = true }
+                    )
+                    DropdownMenu(
+                        expanded = showFormatMenu,
+                        onDismissRequest = { showFormatMenu = false }
                     ) {
-                        Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text("Paste", modifier = Modifier.padding(start = 6.dp))
-                    }
-
-                    Box {
-                        OutlinedButton(onClick = { showFormatMenu = true }) {
-                            Text(formatLabel(selectedFormat))
-                        }
-                        DropdownMenu(
-                            expanded = showFormatMenu,
-                            onDismissRequest = { showFormatMenu = false }
-                        ) {
-                            listOf(
-                                "highest" to "Highest (8K/4K)",
-                                "1080p" to "1080p MP4",
-                                "720p" to "720p MP4",
-                                "480p" to "480p MP4",
-                                "audio" to "Audio (MP3)"
-                            ).forEach { (value, label) ->
-                                DropdownMenuItem(
-                                    text = { Text(label) },
-                                    onClick = {
-                                        selectedFormat = value
-                                        showFormatMenu = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    if (parsedUrls.size == 1) {
-                        TextButton(onClick = { inspectUrl(parsedUrls.first()) }) {
-                            Icon(Icons.Default.PlaylistAddCheck, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Text("Pick Items", modifier = Modifier.padding(start = 4.dp))
+                        listOf(
+                            "highest" to "Best (8K / 4K)",
+                            "1080p" to "1080p MP4",
+                            "720p" to "720p MP4",
+                            "480p" to "480p MP4",
+                            "audio" to "Audio (MP3)"
+                        ).forEach { (value, label) ->
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = {
+                                    selectedFormat = value
+                                    showFormatMenu = false
+                                }
+                            )
                         }
                     }
                 }
 
-                // Instant Phone HLS / AV01 Stream Actions when detected
-                if (directHlsOrAv01Url != null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                onPlayMedia(
-                                    MediaPlayRequest(
-                                        id = "direct:${directHlsOrAv01Url.hashCode()}",
-                                        title = if (AV01Resolver.isAV01Url(directHlsOrAv01Url)) "AV01 Video Stream" else "HLS M3U8 Stream",
-                                        subtitle = "Direct Phone Playback",
-                                        primaryUrl = directHlsOrAv01Url,
-                                        fallbackUrl = RetrofitClient.browserStreamUrl(directHlsOrAv01Url, AV01Resolver.REFERER),
-                                        kind = MediaKind.VIDEO,
-                                        isHls = true,
-                                        referer = if (AV01Resolver.isAV01Url(directHlsOrAv01Url)) AV01Resolver.REFERER else null,
+                if (parsedUrls.size == 1) {
+                    AppleTonalButton(
+                        text = "Scan Items",
+                        icon = Icons.AutoMirrored.Filled.PlaylistAddCheck,
+                        onClick = { inspectUrl(parsedUrls.first()) }
+                    )
+                }
+            }
+
+            if (directHlsOrAv01Url != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AppleTonalButton(
+                        text = "Preview",
+                        icon = Icons.Default.PlayArrow,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            onPlayMedia(
+                                MediaPlayRequest(
+                                    id = "direct:${directHlsOrAv01Url.hashCode()}",
+                                    title = if (AV01Resolver.isAV01Url(directHlsOrAv01Url)) "AV01 Video Stream" else "HLS M3U8 Stream",
+                                    subtitle = "Direct Stream",
+                                    primaryUrl = directHlsOrAv01Url,
+                                    fallbackUrl = RetrofitClient.browserStreamUrl(directHlsOrAv01Url, AV01Resolver.REFERER),
+                                    kind = MediaKind.VIDEO,
+                                    isHls = true,
+                                    referer = if (AV01Resolver.isAV01Url(directHlsOrAv01Url)) AV01Resolver.REFERER else null,
+                                    onSaveToPhone = {
+                                        phoneDownloadManager.saveHlsOrAV01ToPhone(
+                                            url = directHlsOrAv01Url,
+                                            formatPref = selectedFormat
+                                        )
+                                        onShowMessage("Saving M3U8 segments to Private Vault...")
+                                    }
+                                )
+                            )
+                        }
+                    )
+                    AppleTonalButton(
+                        text = "To Vault",
+                        icon = Icons.Default.PhoneAndroid,
+                        accentTinted = true,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            phoneDownloadManager.saveHlsOrAV01ToPhone(
+                                url = directHlsOrAv01Url,
+                                formatPref = selectedFormat
+                            )
+                            onShowMessage("Saving M3U8 stream to Private Vault...")
+                        }
+                    )
+                }
+            } else if (directXUrl != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AppleTonalButton(
+                        text = "Preview",
+                        icon = Icons.Default.PlayArrow,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            scope.launch {
+                                try {
+                                    onShowMessage("Resolving X video...")
+                                    val tweet = XTwitterResolver.resolve(directXUrl)
+                                    val best = XTwitterResolver.selectVideo(
+                                        tweet,
+                                        XTwitterResolver.parseStatusUrl(directXUrl)?.videoIndex ?: 0
+                                    ) ?: error("No video found in this X post")
+                                    val picked = if (best.variants.isNotEmpty()) {
+                                        XTwitterResolver.selectVariant(best.variants, selectedFormat)
+                                    } else {
+                                        null
+                                    }
+                                    val streamUrl = picked?.url ?: best.url
+                                    onPlayMedia(
+                                        MediaPlayRequest(
+                                            id = "x:${tweet.tweetId}:${best.id}",
+                                            title = best.title.ifBlank { tweet.title },
+                                            subtitle = tweet.channel,
+                                            thumbnailUrl = best.thumbnail ?: tweet.thumbnail,
+                                            primaryUrl = streamUrl,
+                                            fallbackUrl = RetrofitClient.browserStreamUrl(streamUrl, tweet.referer),
+                                            kind = MediaKind.VIDEO,
+                                            referer = tweet.referer,
                                             onSaveToPhone = {
-                                                phoneDownloadManager.saveHlsOrAV01ToPhone(
-                                                    url = directHlsOrAv01Url,
-                                                    formatPref = selectedFormat
+                                                phoneDownloadManager.saveXVideoToPhone(
+                                                    url = directXUrl,
+                                                    title = best.title.ifBlank { tweet.title },
+                                                    formatPref = selectedFormat,
+                                                    channel = tweet.channel,
+                                                    referer = tweet.referer
                                                 )
-                                                onShowMessage("Saving M3U8 segments to Private App Vault...")
+                                                onShowMessage("Saving X video to Private Vault...")
                                             }
                                         )
                                     )
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text("Preview Stream", modifier = Modifier.padding(start = 4.dp), maxLines = 1)
+                                } catch (e: Exception) {
+                                    onShowMessage("X resolve failed: ${e.message}")
+                                }
                             }
-
-                            OutlinedButton(
-                                onClick = {
-                                    phoneDownloadManager.saveHlsOrAV01ToPhone(
-                                        url = directHlsOrAv01Url,
-                                        formatPref = selectedFormat
-                                    )
-                                    onShowMessage("Saving M3U8 stream to Private App Vault...")
-                                },
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.PhoneAndroid, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text("M3U8 To Phone", modifier = Modifier.padding(start = 4.dp), maxLines = 1)
-                            }
-                    }
-                } else if (directXUrl != null) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                onPlayMedia(
-                                    MediaPlayRequest(
-                                        id = "x:${directXUrl.hashCode()}",
-                                        title = "X / Twitter Video",
-                                        subtitle = "Direct Phone Playback",
-                                        primaryUrl = directXUrl,
-                                        fallbackUrl = RetrofitClient.browserStreamUrl(directXUrl, XTwitterResolver.REFERER),
-                                        kind = MediaKind.VIDEO,
-                                        isHls = false,
-                                        referer = XTwitterResolver.REFERER,
-                                        onSaveToPhone = {
-                                            phoneDownloadManager.saveXVideoToPhone(
-                                                url = directXUrl,
-                                                formatPref = selectedFormat
-                                            )
-                                            onShowMessage("Saving X video to Private App Vault...")
-                                        }
-                                    )
-                                )
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Text("Preview Video", modifier = Modifier.padding(start = 4.dp), maxLines = 1)
                         }
-
-                        OutlinedButton(
-                            onClick = {
-                                phoneDownloadManager.saveXVideoToPhone(
-                                    url = directXUrl,
-                                    formatPref = selectedFormat
-                                )
-                                onShowMessage("Saving X video to Private App Vault...")
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.PhoneAndroid, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Text("Save to Phone", modifier = Modifier.padding(start = 4.dp), maxLines = 1)
+                    )
+                    AppleTonalButton(
+                        text = "Save to Vault",
+                        icon = Icons.Default.PhoneAndroid,
+                        accentTinted = true,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            phoneDownloadManager.saveXVideoToPhone(
+                                url = directXUrl,
+                                formatPref = selectedFormat
+                            )
+                            onShowMessage("Saving X video to Private Vault...")
                         }
-                    }
+                    )
                 }
-
-                AstryxGradientButton(
-                    text = if (parsedUrls.size > 1) "Download Group (${parsedUrls.size} links)" else "Queue on Server",
-                    icon = Icons.Default.Download,
-                    enabled = parsedUrls.isNotEmpty() && !isSubmitting,
-                    loading = isSubmitting,
-                    onClick = { submitToServerQueue() },
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
 
-            // Active phone HLS / transfer progress cards
-            val activeTransfers = phoneTransfers.values.filter { !it.isCompleted || it.error != null }.take(4)
-            if (activeTransfers.isNotEmpty()) {
-                AstryxCard(contentPadding = PaddingValues(12.dp)) {
+            ApplePrimaryButton(
+                text = if (parsedUrls.size > 1) "Download ${parsedUrls.size} Links" else "Queue Download",
+                icon = Icons.Default.Download,
+                enabled = parsedUrls.isNotEmpty() && !isSubmitting,
+                loading = isSubmitting,
+                onClick = { submitToServerQueue() },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+
+    @Composable
+    fun ActivePhoneTransfersCard() {
+        val activeTransfers = phoneTransfers.values.filter { !it.isCompleted || it.error != null }.take(4)
+        if (activeTransfers.isEmpty()) return
+
+        AstryxCard(emphasized = true, contentPadding = PaddingValues(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Phone Transfers (${activeTransfers.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = palette.textPrimary
+                )
+                TextButton(onClick = { phoneDownloadManager.clearCompletedTransferBadges() }) {
+                    Text("Clear")
+                }
+            }
+            activeTransfers.forEach { tr ->
+                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Phone Transfers", style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
-                        TextButton(onClick = { phoneDownloadManager.clearCompletedTransferBadges() }) {
-                            Text("Clear")
+                        Text(
+                            text = tr.title,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (!tr.isCompleted && tr.error == null) {
+                            IconButton(
+                                onClick = { phoneDownloadManager.cancelTransfer(tr.key) },
+                                modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Cancel transfer",
+                                    tint = palette.textSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
-                    activeTransfers.forEach { tr ->
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    tr.title,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (!tr.isCompleted && tr.error == null) {
-                                    IconButton(
-                                        onClick = { phoneDownloadManager.cancelTransfer(tr.key) },
-                                        modifier = Modifier.size(24.dp)
-                                    ) {
-                                        Icon(
-                                            Icons.Default.Close,
-                                            contentDescription = "Cancel transfer",
-                                            tint = palette.textSecondary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                            }
-                            if (tr.error != null) {
-                                Text(tr.error, style = MaterialTheme.typography.labelSmall, color = palette.error, maxLines = 2)
-                            } else {
-                                LinearProgressIndicator(
-                                    progress = { tr.progress },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = palette.success
-                                )
-                                Text(
-                                    text = tr.statusText ?: "${(tr.progress * 100).toInt()}%",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.success
-                                )
-                            }
-                        }
+                    if (tr.error != null) {
+                        Text(tr.error, style = MaterialTheme.typography.labelSmall, color = palette.error, maxLines = 2)
+                    } else {
+                        LinearProgressIndicator(
+                            progress = { tr.progress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(999.dp)),
+                            color = palette.success,
+                            trackColor = palette.muted,
+                            strokeCap = StrokeCap.Round
+                        )
+                        Text(
+                            text = tr.statusText ?: "${(tr.progress * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelSmall.tabular(),
+                            color = palette.success
+                        )
                     }
                 }
             }
+        }
+    }
 
-            // Filter & Grouping Toolbar
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
+    @Composable
+    fun QueueFilterBar() {
+        val statusKeys = listOf("all", "active", "completed", "failed")
+        val statusLabels = listOf(
+            "All (${tasks.size})",
+            "Active ($activeCount)",
+            "Done ($doneCount)",
+            "Failed ($failedCount)"
+        )
+        val selectedIdx = statusKeys.indexOf(statusFilter).coerceAtLeast(0)
+
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            AppleSegmentedControl(
+                items = statusLabels,
+                selectedIndex = selectedIdx,
+                onSelect = { idx -> statusFilter = statusKeys[idx] },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AppleSearchField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                    trailingIcon = {
-                        if (searchQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchQuery = "" }) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear search")
-                            }
-                        }
-                    },
-                    placeholder = { Text("Search title, channel, or group...") }
+                    placeholder = "Search title, channel or group...",
+                    modifier = Modifier.weight(1f)
                 )
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        "all" to "All (${tasks.size})",
-                        "active" to "Active (${tasks.count { it.status == "downloading" || it.status == "queued" }})",
-                        "completed" to "Done (${tasks.count { it.status == "completed" }})",
-                        "failed" to "Failed (${tasks.count { it.status == "failed" || it.status == "cancelled" }})"
-                    ).forEach { (key, label) ->
-                        FilterChip(
-                            selected = statusFilter == key,
-                            onClick = { statusFilter = key },
-                            label = { Text(label) }
-                        )
-                    }
-                }
+                AppleIconPillButton(
+                    icon = if (groupedMode) Icons.Default.Layers else Icons.AutoMirrored.Filled.List,
+                    contentDescription = if (groupedMode) "Grouped view" else "Flat list",
+                    active = groupedMode,
+                    onClick = { groupedMode = !groupedMode }
+                )
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SingleChoiceSegmentedButtonRow {
-                        SegmentedButton(
-                            selected = groupedMode,
-                            onClick = { groupedMode = true },
-                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                            icon = { Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                        ) { Text("Grouped") }
-                        SegmentedButton(
-                            selected = !groupedMode,
-                            onClick = { groupedMode = false },
-                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                            icon = { Icon(Icons.Default.List, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                        ) { Text("Flat") }
-                    }
-
-                    Box {
-                        AssistChip(
-                            onClick = { showSortMenu = true },
-                            label = { Text("Sort: $sortBy") }
-                        )
-                        DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
-                            listOf("newest", "oldest", "status", "title").forEach { s ->
-                                DropdownMenuItem(
-                                    text = { Text(s.replaceFirstChar { it.uppercase() }) },
-                                    onClick = {
-                                        sortBy = s
-                                        showSortMenu = false
-                                    }
-                                )
-                            }
-                        }
-                    }
-
-                    if (tasks.any { it.status == "completed" }) {
-                        TextButton(
-                            onClick = {
-                                scope.launch {
-                                    try {
-                                        RetrofitClient.getApi().clearCompleted()
-                                        onRefreshQueue()
-                                    } catch (_: Exception) {}
+                Box {
+                    AppleIconPillButton(
+                        icon = Icons.Default.Tune,
+                        contentDescription = "Sort queue",
+                        onClick = { showSortMenu = true }
+                    )
+                    DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
+                        listOf("newest", "oldest", "status", "title").forEach { s ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Sort: ${s.replaceFirstChar { it.uppercase() }}" +
+                                            if (sortBy == s) " (Active)" else ""
+                                    )
+                                },
+                                onClick = {
+                                    sortBy = s
+                                    showSortMenu = false
                                 }
-                            }
-                        ) { Text("Clear Done") }
+                            )
+                        }
+                        if (doneCount > 0) {
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("Clear Completed", color = palette.error) },
+                                onClick = {
+                                    showSortMenu = false
+                                    scope.launch {
+                                        try {
+                                            RetrofitClient.getApi().clearCompleted()
+                                            onRefreshQueue()
+                                        } catch (_: Exception) {}
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -811,100 +788,149 @@ fun DownloadCenterScreen(
     }
 
     if (windowState.isTwoPane) {
-        // Tablet / Unfolded Foldable / Landscape 2-Pane Split
+        val leftWeight = if (windowState.isBook) windowState.bookLeadingPaneWeight else 0.36f
+        val rightWeight = (1f - leftWeight).coerceAtLeast(0.42f)
+
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                .padding(horizontal = hPad, vertical = 14.dp)
         ) {
             Column(
                 modifier = Modifier
-                    .width(380.dp)
+                    .weight(leftWeight)
                     .fillMaxHeight()
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                ComposerAndFiltersBlock(includeStats = true)
+                AppleScreenHeader(
+                    title = "Downloads",
+                    subtitle = "${tasks.size} total · $activeCount active",
+                    trailing = {
+                        AppleIconPillButton(
+                            icon = Icons.Default.Refresh,
+                            contentDescription = "Refresh queue",
+                            onClick = onRefreshQueue
+                        )
+                    }
+                )
+                TelemetryRow()
+                ComposerCard()
+                ActivePhoneTransfersCard()
             }
 
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(windowState.queueGridColumns.coerceAtLeast(1)),
+            Spacer(Modifier.width(if (windowState.isBook) windowState.hingeGapDp.dp else 18.dp))
+
+            Column(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(rightWeight)
                     .fillMaxHeight(),
-                contentPadding = PaddingValues(bottom = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (filteredTasks.isEmpty()) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        EmptyQueueCard()
+                QueueFilterBar()
+
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    val adaptiveQueueCols = ((maxWidth + 12.dp) / 310.dp).toInt().coerceIn(1, 3)
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(adaptiveQueueCols),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = bottomChromePadding),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                    if (filteredTasks.isEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            EmptyQueueCard()
+                        }
+                    } else if (groupedMode) {
+                        items(groups, key = { it.groupId }, span = { GridItemSpan(maxLineSpan) }) { group ->
+                            val isExpanded = expandedGroups[group.groupId] ?: (group.downloadingCount > 0 || group.tasks.size <= 3)
+                            TaskGroupCardView(
+                                group = group,
+                                isExpanded = isExpanded,
+                                onToggleExpand = { expandedGroups[group.groupId] = !isExpanded },
+                                savedFiles = savedFiles,
+                                phoneTransfers = phoneTransfers,
+                                phoneDownloadManager = phoneDownloadManager,
+                                onRetryGroup = {
+                                    scope.launch {
+                                        RetrofitClient.getApi().retryGroup(group.groupId)
+                                        onRefreshQueue()
+                                    }
+                                },
+                                onCancelGroup = {
+                                    scope.launch {
+                                        RetrofitClient.getApi().cancelGroup(group.groupId)
+                                        onRefreshQueue()
+                                    }
+                                },
+                                onRequestDeleteGroup = { pendingGroupDelete = group },
+                                onRefreshQueue = onRefreshQueue,
+                                onPlayMedia = onPlayMedia,
+                                onShowMessage = onShowMessage
+                            )
+                        }
+                        items(singles, key = { it.id }) { task ->
+                            TaskCardView(
+                                task = task,
+                                savedRecord = savedFiles.firstOrNull { it.serverTaskId == task.id },
+                                transfer = phoneTransfers["task:${task.id}"],
+                                phoneDownloadManager = phoneDownloadManager,
+                                onRefreshQueue = onRefreshQueue,
+                                onPlayMedia = onPlayMedia,
+                                onShowMessage = onShowMessage
+                            )
+                        }
+                    } else {
+                        items(filteredTasks, key = { it.id }) { task ->
+                            TaskCardView(
+                                task = task,
+                                savedRecord = savedFiles.firstOrNull { it.serverTaskId == task.id },
+                                transfer = phoneTransfers["task:${task.id}"],
+                                phoneDownloadManager = phoneDownloadManager,
+                                onRefreshQueue = onRefreshQueue,
+                                onPlayMedia = onPlayMedia,
+                                onShowMessage = onShowMessage
+                            )
+                        }
                     }
-                } else if (groupedMode) {
-                    items(groups, key = { it.groupId }, span = { GridItemSpan(maxLineSpan) }) { group ->
-                        val isExpanded = expandedGroups[group.groupId] ?: (group.downloadingCount > 0 || group.tasks.size <= 3)
-                        TaskGroupCardView(
-                            group = group,
-                            isExpanded = isExpanded,
-                            onToggleExpand = { expandedGroups[group.groupId] = !isExpanded },
-                            savedFiles = savedFiles,
-                            phoneTransfers = phoneTransfers,
-                            phoneDownloadManager = phoneDownloadManager,
-                            onRetryGroup = {
-                                scope.launch {
-                                    RetrofitClient.getApi().retryGroup(group.groupId)
-                                    onRefreshQueue()
-                                }
-                            },
-                            onCancelGroup = {
-                                scope.launch {
-                                    RetrofitClient.getApi().cancelGroup(group.groupId)
-                                    onRefreshQueue()
-                                }
-                            },
-                            onRequestDeleteGroup = { pendingGroupDelete = group },
-                            onRefreshQueue = onRefreshQueue,
-                            onPlayMedia = onPlayMedia,
-                            onShowMessage = onShowMessage
-                        )
-                    }
-                    items(singles, key = { it.id }) { task ->
-                        TaskCardView(
-                            task = task,
-                            savedRecord = savedFiles.firstOrNull { it.serverTaskId == task.id },
-                            transfer = phoneTransfers["task:${task.id}"],
-                            phoneDownloadManager = phoneDownloadManager,
-                            onRefreshQueue = onRefreshQueue,
-                            onPlayMedia = onPlayMedia,
-                            onShowMessage = onShowMessage
-                        )
-                    }
-                } else {
-                    items(filteredTasks, key = { it.id }) { task ->
-                        TaskCardView(
-                            task = task,
-                            savedRecord = savedFiles.firstOrNull { it.serverTaskId == task.id },
-                            transfer = phoneTransfers["task:${task.id}"],
-                            phoneDownloadManager = phoneDownloadManager,
-                            onRefreshQueue = onRefreshQueue,
-                            onPlayMedia = onPlayMedia,
-                            onShowMessage = onShowMessage
-                        )
-                    }
+                }
                 }
             }
         }
     } else {
-        // Compact Portrait Phone Layout
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(14.dp),
+            contentPadding = PaddingValues(
+                start = hPad,
+                end = hPad,
+                top = 8.dp,
+                bottom = bottomChromePadding
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                ComposerAndFiltersBlock(includeStats = true)
+                AppleScreenHeader(
+                    title = "Downloads",
+                    subtitle = "${tasks.size} total · $activeCount active",
+                    trailing = {
+                        AppleIconPillButton(
+                            icon = Icons.Default.Refresh,
+                            contentDescription = "Refresh queue",
+                            onClick = onRefreshQueue
+                        )
+                    }
+                )
             }
+
+            item { TelemetryRow() }
+            item { ComposerCard() }
+            item { ActivePhoneTransfersCard() }
+            item { QueueFilterBar() }
 
             if (filteredTasks.isEmpty()) {
                 item { EmptyQueueCard() }
@@ -981,7 +1007,7 @@ fun DownloadCenterScreen(
                             onRefreshQueue()
                         }
                     }
-                ) { Text("Delete & Files", color = MaterialTheme.colorScheme.error) }
+                ) { Text("Delete & Files", color = palette.error) }
             },
             dismissButton = {
                 Row {
@@ -1002,16 +1028,20 @@ fun DownloadCenterScreen(
     }
 
     if (showScanSheet) {
-        ModalBottomSheet(onDismissRequest = {
-            scanJob?.cancel()
-            showScanSheet = false
-        }) {
+        ModalBottomSheet(
+            onDismissRequest = {
+                scanJob?.cancel()
+                showScanSheet = false
+            },
+            containerColor = palette.elevated
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(horizontal = 16.dp)
                     .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1019,10 +1049,16 @@ fun DownloadCenterScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(scanTitle, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            text = scanTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = palette.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         if (scanChannel.isNotBlank()) {
                             Text(
-                                text = "$scanChannel · ${scanEntries.size} items",
+                                text = scanChannel,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.textSecondary
                             )
@@ -1042,7 +1078,7 @@ fun DownloadCenterScreen(
                     ) {
                         Text(
                             if (scanSelectedUrls.size == scanEntries.size && scanEntries.isNotEmpty())
-                                "Clear (${scanSelectedUrls.size})"
+                                "Clear (${scanEntries.size})"
                             else
                                 "Select All (${scanEntries.size})"
                         )
@@ -1058,29 +1094,33 @@ fun DownloadCenterScreen(
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            CircularProgressIndicator(modifier = Modifier.size(22.dp))
-                            Text("Scanning entries...", modifier = Modifier.padding(start = 10.dp))
+                            CircularProgressIndicator(modifier = Modifier.size(22.dp), color = palette.accent)
+                            Text(
+                                text = "Scanning entries...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.textSecondary,
+                                modifier = Modifier.padding(start = 10.dp)
+                            )
                         }
                     }
                     scanError != null && scanEntries.isEmpty() -> {
-                        Text(scanError ?: "Scan failed", color = palette.error)
+                        Text(scanError ?: "Scan failed", color = palette.error, style = MaterialTheme.typography.bodyMedium)
                     }
                     else -> {
                         if (scanLoading) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = palette.accent)
                                 Text(
-                                    text = "Scanning... (${scanEntries.size} found)",
-                                    style = MaterialTheme.typography.labelMedium,
+                                    text = "Scanning... ${scanEntries.size} items found",
+                                    style = MaterialTheme.typography.labelMedium.tabular(),
                                     color = palette.accentText
                                 )
                             }
                         }
-
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1090,50 +1130,68 @@ fun DownloadCenterScreen(
                             items(scanEntries, key = { it.id + it.resolvedUrl() }) { entry ->
                                 val itemUrl = entry.resolvedUrl()
                                 val checked = scanSelectedUrls.contains(itemUrl)
-                                Row(
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = if (checked) palette.accentContainer.copy(alpha = 0.5f) else palette.muted.copy(alpha = 0.45f),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
+                                        .clip(RoundedCornerShape(12.dp))
                                         .clickable {
                                             scanSelectedUrls = if (checked) scanSelectedUrls - itemUrl else scanSelectedUrls + itemUrl
                                         }
-                                        .padding(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Checkbox(
-                                        checked = checked,
-                                        onCheckedChange = {
-                                            scanSelectedUrls = if (checked) scanSelectedUrls - itemUrl else scanSelectedUrls + itemUrl
-                                        }
-                                    )
-                                    if (!entry.thumbnail.isNullOrBlank()) {
-                                        AsyncImage(
-                                            model = entry.thumbnail,
-                                            contentDescription = null,
-                                            modifier = Modifier
-                                                .size(56.dp, 36.dp)
-                                                .clip(RoundedCornerShape(6.dp)),
-                                            contentScale = ContentScale.Crop
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 56.dp)
+                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Checkbox(
+                                            checked = checked,
+                                            onCheckedChange = {
+                                                scanSelectedUrls = if (checked) scanSelectedUrls - itemUrl else scanSelectedUrls + itemUrl
+                                            }
                                         )
-                                    }
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(entry.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                        entry.resolvedDuration()?.let { d ->
-                                            Text(d, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+                                        if (!entry.thumbnail.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = entry.thumbnail,
+                                                contentDescription = null,
+                                                modifier = Modifier
+                                                    .size(58.dp, 38.dp)
+                                                    .clip(RoundedCornerShape(8.dp)),
+                                                contentScale = ContentScale.Crop
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = entry.title,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = palette.textPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            entry.resolvedDuration()?.let { d ->
+                                                Text(
+                                                    text = d,
+                                                    style = MaterialTheme.typography.labelSmall.tabular(),
+                                                    color = palette.textSecondary
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
 
-                        AstryxGradientButton(
+                        ApplePrimaryButton(
                             text = "Download Selected (${scanSelectedUrls.size})",
                             icon = Icons.Default.Download,
                             enabled = scanSelectedUrls.isNotEmpty(),
                             onClick = {
                                 val chosen = scanEntries.filter { scanSelectedUrls.contains(it.resolvedUrl()) }
-                                if (chosen.isEmpty()) return@AstryxGradientButton
+                                if (chosen.isEmpty()) return@ApplePrimaryButton
                                 scanJob?.cancel()
                                 showScanSheet = false
                                 scope.launch {
@@ -1180,23 +1238,29 @@ fun DownloadCenterScreen(
 @Composable
 private fun EmptyQueueCard() {
     val palette = LocalAstryxPalette.current
-    AstryxCard {
+    AstryxCard(contentPadding = PaddingValues(24.dp)) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Icon(
-                Icons.Default.Download,
-                contentDescription = null,
-                modifier = Modifier.size(36.dp),
-                tint = palette.accent
-            )
-            Text("No downloads match", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.accentContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Download,
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp),
+                    tint = palette.accentText
+                )
+            }
+            Text("No Transfers Match", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
             Text(
-                "Paste links above or open the Browser tab to sniff and capture M3U8 streams.",
+                text = "Paste links above or open the Browser tab to capture video streams and save privately.",
                 style = MaterialTheme.typography.bodySmall,
                 color = palette.textSecondary
             )
@@ -1224,9 +1288,10 @@ private fun TaskGroupCardView(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
                 .clickable(onClick = onToggleExpand),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             val thumb = group.tasks.firstOrNull()?.let { RetrofitClient.taskThumbnailUrl(it) }
             AsyncImage(
@@ -1234,7 +1299,7 @@ private fun TaskGroupCardView(
                 contentDescription = null,
                 modifier = Modifier
                     .size(72.dp, 46.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(10.dp))
                     .background(palette.muted),
                 contentScale = ContentScale.Crop
             )
@@ -1252,25 +1317,31 @@ private fun TaskGroupCardView(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     AstryxStatusBadge(group.platform, AstryxTone.Accent)
-                    AstryxStatusBadge("${group.completedCount}/${group.tasks.size} DONE", AstryxTone.Success)
+                    AstryxStatusBadge("${group.completedCount}/${group.tasks.size} DONE", AstryxTone.Success, showDot = true)
                     if (group.failedCount > 0) {
-                        AstryxStatusBadge("${group.failedCount} FAILED", AstryxTone.Error)
+                        AstryxStatusBadge("${group.failedCount} FAILED", AstryxTone.Error, showDot = true)
                     }
                 }
             }
 
             Icon(
                 imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                contentDescription = null,
-                tint = palette.textSecondary
+                contentDescription = if (isExpanded) "Collapse group" else "Expand group",
+                tint = palette.textSecondary,
+                modifier = Modifier.size(22.dp)
             )
         }
 
         if (group.completedCount < group.tasks.size) {
             LinearProgressIndicator(
                 progress = { (group.overallPercent / 100f).coerceIn(0f, 1f) },
-                modifier = Modifier.fillMaxWidth(),
-                color = palette.accent
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(999.dp)),
+                color = palette.accent,
+                trackColor = palette.muted,
+                strokeCap = StrokeCap.Round
             )
         }
 
@@ -1278,19 +1349,21 @@ private fun TaskGroupCardView(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (group.completedCount > 0) {
-                AssistChip(
+                AppleTonalButton(
+                    text = "Save (${group.completedCount})",
+                    icon = Icons.Default.PhoneAndroid,
                     onClick = {
                         phoneDownloadManager.saveGroupToPhone(group.tasks)
-                        onShowMessage("Saving completed items in \"${group.title}\" to phone storage")
-                    },
-                    leadingIcon = { Icon(Icons.Default.PhoneAndroid, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    label = { Text("Save All (${group.completedCount})") }
+                        onShowMessage("Saving completed items in \"${group.title}\" to phone")
+                    }
                 )
-                AssistChip(
+                AppleTonalButton(
+                    text = "ZIP",
+                    icon = Icons.Default.FolderZip,
                     onClick = {
                         phoneDownloadManager.saveZipArchiveToPhone(
                             zipUrl = RetrofitClient.groupZipUrl(group.groupId),
@@ -1298,38 +1371,35 @@ private fun TaskGroupCardView(
                             channelOrGroup = group.title
                         )
                         onShowMessage("Downloading ZIP archive to Downloads/KV Download")
-                    },
-                    leadingIcon = { Icon(Icons.Default.FolderZip, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    label = { Text("Save ZIP") }
+                    }
                 )
             }
             if (group.failedCount > 0 || group.cancelledCount > 0) {
-                AssistChip(
-                    onClick = onRetryGroup,
-                    leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    label = { Text("Retry Failed") }
+                AppleTonalButton(
+                    text = "Retry Failed",
+                    icon = Icons.Default.Refresh,
+                    onClick = onRetryGroup
                 )
             }
             if (group.downloadingCount > 0 || group.queuedCount > 0) {
-                AssistChip(
-                    onClick = onCancelGroup,
-                    leadingIcon = { Icon(Icons.Default.Cancel, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                    label = { Text("Cancel Active") }
+                AppleTonalButton(
+                    text = "Cancel Active",
+                    icon = Icons.Default.Cancel,
+                    onClick = onCancelGroup
                 )
             }
-            IconButton(onClick = onRequestDeleteGroup) {
-                Icon(
-                    Icons.Default.DeleteOutline,
-                    contentDescription = "Delete group",
-                    tint = palette.error
-                )
-            }
+            AppleIconPillButton(
+                icon = Icons.Default.DeleteOutline,
+                contentDescription = "Delete group",
+                tint = palette.error,
+                onClick = onRequestDeleteGroup
+            )
         }
 
         if (isExpanded) {
-            HorizontalDivider(color = palette.borderSubtle)
+            HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
             val slice = group.tasks.take(25)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 slice.forEach { task ->
                     TaskCardView(
                         task = task,
@@ -1363,8 +1433,8 @@ private fun TaskCardView(
     onPlayMedia: (MediaPlayRequest) -> Unit,
     onShowMessage: (String) -> Unit
 ) {
-    val scope = rememberCoroutineScope()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val palette = LocalAstryxPalette.current
     val isCompleted = task.status == "completed"
     val isDownloading = task.status == "downloading"
@@ -1399,29 +1469,29 @@ private fun TaskCardView(
                 isLocalUri = savedRecord != null,
                 onSaveToPhone = {
                     phoneDownloadManager.saveTaskToPhone(task)
-                    onShowMessage("Saving to phone storage...")
+                    onShowMessage("Saving to Private Vault...")
                 },
-                onShare = savedRecord?.let { rec ->
+                onShare = if (savedRecord != null) {
                     {
-                        if (!phoneDownloadManager.shareSavedFile(rec, context)) {
-                            onShowMessage("Unable to share \"${rec.title}\"")
+                        if (!phoneDownloadManager.shareSavedFiles(listOf(savedRecord), context)) {
+                            onShowMessage("Unable to open Share sheet for this file")
                         }
                     }
-                }
+                } else null
             )
         )
     }
 
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = palette.muted,
-        border = BorderStroke(1.dp, palette.borderSubtle)
+        shape = RoundedCornerShape(14.dp),
+        color = palette.card,
+        border = BorderStroke(0.5.dp, if (isDownloading) palette.accent.copy(alpha = 0.45f) else palette.borderSubtle)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
         ) {
             AstryxMediaThumbnail(
                 imageUrl = RetrofitClient.taskThumbnailUrl(task),
@@ -1453,7 +1523,8 @@ private fun TaskCardView(
                         "downloading" -> AstryxTone.Accent
                         "queued" -> AstryxTone.Info
                         else -> AstryxTone.Error
-                    }
+                    },
+                    showDot = true
                 )
                 AstryxStatusBadge(task.displayChannel(), AstryxTone.Neutral)
                 task.humanSize?.let { AstryxStatusBadge(it, AstryxTone.Neutral) }
@@ -1462,13 +1533,18 @@ private fun TaskCardView(
             if (!isCompleted && task.errorMessage.isNullOrBlank()) {
                 LinearProgressIndicator(
                     progress = { (task.percent / 100.0).toFloat().coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth(),
-                    color = palette.accent
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(999.dp)),
+                    color = palette.accent,
+                    trackColor = palette.muted,
+                    strokeCap = StrokeCap.Round
                 )
                 if (isDownloading) {
                     Text(
                         text = "${task.percent.toInt()}% · ${task.speed ?: "..."} ${task.eta?.let { "· ETA $it" } ?: ""}",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelSmall.tabular(),
                         color = palette.accentText
                     )
                 }
@@ -1487,103 +1563,119 @@ private fun TaskCardView(
             if (transfer != null && !transfer.isCompleted && transfer.error == null) {
                 LinearProgressIndicator(
                     progress = { transfer.progress },
-                    modifier = Modifier.fillMaxWidth(),
-                    color = palette.success
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(999.dp)),
+                    color = palette.success,
+                    trackColor = palette.muted,
+                    strokeCap = StrokeCap.Round
                 )
                 Text(
-                    text = transfer.statusText ?: "Saving to phone storage ${(transfer.progress * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelSmall,
+                    text = transfer.statusText ?: "Saving ${(transfer.progress * 100).toInt()}%",
+                    style = MaterialTheme.typography.labelSmall.tabular(),
                     color = palette.success
                 )
             }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (isCompleted) {
-                        Button(
+                if (isCompleted) {
+                    ApplePrimaryButton(
+                        text = if (mediaKind == MediaKind.IMAGE) "View" else "Play",
+                        icon = Icons.Default.PlayArrow,
+                        compact = true,
+                        onClick = ::launchPlayback,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (savedRecord != null) {
+                        AppleTonalButton(
+                            text = "Private",
+                            icon = Icons.Default.CheckCircle,
+                            accentTinted = true,
+                            compact = true,
                             onClick = ::launchPlayback,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                        ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Text(if (mediaKind == MediaKind.IMAGE) "View" else "Play", modifier = Modifier.padding(start = 4.dp))
-                        }
-
-                        if (savedRecord != null) {
-                            OutlinedButton(
-                                onClick = ::launchPlayback,
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(15.dp), tint = palette.success)
-                                Text("Private", modifier = Modifier.padding(start = 4.dp))
-                            }
-                            IconButton(
-                                onClick = {
-                                    if (!phoneDownloadManager.shareSavedFile(savedRecord, context)) {
-                                        onShowMessage("Unable to share \"${savedRecord.title}\"")
-                                    }
-                                },
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(Icons.Default.Share, contentDescription = "Share", tint = palette.accentText, modifier = Modifier.size(18.dp))
-                            }
-                        } else {
-                            OutlinedButton(
-                                onClick = {
-                                    phoneDownloadManager.saveTaskToPhone(task)
-                                    onShowMessage("Saving \"${task.displayTitle()}\" to Private App Vault")
-                                },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Icon(Icons.Default.SaveAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text("To Phone", modifier = Modifier.padding(start = 4.dp))
-                            }
-                        }
-                    } else if (isRetryable) {
-                        OutlinedButton(
-                            onClick = {
-                                scope.launch {
-                                    RetrofitClient.getApi().retryTask(task.id)
-                                    onRefreshQueue()
-                                }
-                            },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Text("Retry", modifier = Modifier.padding(start = 4.dp))
-                        }
+                            modifier = Modifier.weight(1f)
+                        )
                     } else {
-                        OutlinedButton(
+                        AppleTonalButton(
+                            text = "To Phone",
+                            icon = Icons.Default.SaveAlt,
+                            compact = true,
                             onClick = {
-                                scope.launch {
-                                    RetrofitClient.getApi().cancelTask(task.id)
-                                    onRefreshQueue()
-                                }
+                                phoneDownloadManager.saveTaskToPhone(task)
+                                onShowMessage("Saving \"${task.displayTitle()}\" to Private Vault")
                             },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Icon(Icons.Default.Cancel, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Text("Cancel", modifier = Modifier.padding(start = 4.dp))
-                        }
+                            modifier = Modifier.weight(1f)
+                        )
                     }
+                } else if (isRetryable) {
+                    AppleTonalButton(
+                        text = "Retry",
+                        icon = Icons.Default.Refresh,
+                        accentTinted = true,
+                        compact = true,
+                        onClick = {
+                            scope.launch {
+                                RetrofitClient.getApi().retryTask(task.id)
+                                onRefreshQueue()
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                } else {
+                    AppleTonalButton(
+                        text = "Cancel",
+                        icon = Icons.Default.Cancel,
+                        compact = true,
+                        onClick = {
+                            scope.launch {
+                                RetrofitClient.getApi().cancelTask(task.id)
+                                onRefreshQueue()
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
-                IconButton(
+                if (isCompleted && savedRecord != null) {
+                    AppleIconPillButton(
+                        icon = Icons.Default.Share,
+                        contentDescription = "Share saved file",
+                        tint = palette.accentText,
+                        onClick = {
+                            if (!phoneDownloadManager.shareSavedFiles(listOf(savedRecord), context)) {
+                                onShowMessage("Unable to open Share sheet for this file")
+                            }
+                        }
+                    )
+                }
+
+                AppleIconPillButton(
+                    icon = Icons.Default.Close,
+                    contentDescription = "Remove task",
+                    tint = palette.textSecondary,
                     onClick = {
                         scope.launch {
                             RetrofitClient.getApi().deleteTask(task.id, deleteFile = false)
                             onRefreshQueue()
                         }
                     }
-                ) {
-                    Icon(Icons.Default.Close, contentDescription = "Remove task", tint = palette.textSecondary)
-                }
+                )
             }
         }
     }
+}
+
+private fun formatSecondsDuration(seconds: Long): String {
+    if (seconds <= 0) return ""
+    val h = seconds / 3600
+    val m = (seconds % 3600) / 60
+    val s = seconds % 60
+    return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%d:%02d", m, s)
 }
 
 private fun formatLabel(format: String): String = when (format) {
@@ -1592,15 +1684,6 @@ private fun formatLabel(format: String): String = when (format) {
     "480p" -> "480p"
     "audio" -> "MP3"
     else -> "Highest"
-}
-
-private fun formatSecondsDuration(seconds: Double): String? {
-    if (seconds <= 0.0 || seconds.isNaN()) return null
-    val total = seconds.toInt()
-    val h = total / 3600
-    val m = (total % 3600) / 60
-    val s = total % 60
-    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
 }
 
 private fun statusOrder(status: String): Int = when (status) {

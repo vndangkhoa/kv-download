@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,6 +38,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Close
@@ -54,18 +57,12 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -88,7 +85,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -105,10 +101,14 @@ import com.kvdownload.app.player.MediaKind
 import com.kvdownload.app.player.MediaPlayRequest
 import com.kvdownload.app.ui.adaptive.LocalWindowState
 import com.kvdownload.app.ui.adaptive.findActivity
+import com.kvdownload.app.ui.components.AppleIconPillButton
+import com.kvdownload.app.ui.components.ApplePrimaryButton
+import com.kvdownload.app.ui.components.AppleTonalButton
 import com.kvdownload.app.ui.components.AstryxCard
 import com.kvdownload.app.ui.components.AstryxStatusBadge
 import com.kvdownload.app.ui.components.AstryxTone
 import com.kvdownload.app.ui.theme.LocalAstryxPalette
+import com.kvdownload.app.ui.theme.tabular
 import kotlinx.coroutines.delay
 
 @OptIn(UnstableApi::class)
@@ -160,7 +160,6 @@ fun IntegratedPlayerOverlay(
         }
     }
 
-    // Manage landscape sensor orientation & immersive system bars when Fullscreen is active
     DisposableEffect(activity, isFullscreen, isInPipMode) {
         val window = activity?.window
         if (activity != null && window != null) {
@@ -239,13 +238,12 @@ fun IntegratedPlayerOverlay(
                 }
         ) {
             if (active.kind == MediaKind.AUDIO) {
-                // Dedicated rich Audio Player Canvas
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
                             Brush.radialGradient(
-                                listOf(palette.accent.copy(alpha = 0.28f), Color(0xFF0A0B10))
+                                listOf(palette.accent.copy(alpha = 0.22f), Color(0xFF0A0A0C))
                             )
                         ),
                     contentAlignment = Alignment.Center
@@ -258,8 +256,8 @@ fun IntegratedPlayerOverlay(
                         Box(
                             modifier = Modifier
                                 .size(116.dp)
-                                .clip(RoundedCornerShape(20.dp))
-                                .background(palette.accentContainer),
+                                .clip(RoundedCornerShape(22.dp))
+                                .background(Color.White.copy(alpha = 0.12f)),
                             contentAlignment = Alignment.Center
                         ) {
                             if (!active.thumbnailUrl.isNullOrBlank()) {
@@ -273,7 +271,7 @@ fun IntegratedPlayerOverlay(
                                 Icon(
                                     imageVector = Icons.Default.Audiotrack,
                                     contentDescription = null,
-                                    tint = palette.accentText,
+                                    tint = Color.White,
                                     modifier = Modifier.size(52.dp)
                                 )
                             }
@@ -317,7 +315,7 @@ fun IntegratedPlayerOverlay(
             if (isBuffering && errorMsg == null && !isInPipMode && !(showOverlayControls && (showControls || isEnded))) {
                 CircularProgressIndicator(
                     modifier = Modifier.align(Alignment.Center),
-                    color = palette.accent
+                    color = Color.White
                 )
             }
 
@@ -325,14 +323,14 @@ fun IntegratedPlayerOverlay(
                 Surface(
                     modifier = Modifier.align(Alignment.Center),
                     shape = RoundedCornerShape(999.dp),
-                    color = Color.Black.copy(alpha = 0.72f)
+                    color = Color.Black.copy(alpha = 0.68f),
+                    border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.25f))
                 ) {
                     Text(
                         text = badge,
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
                         color = Color.White,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        style = MaterialTheme.typography.titleMedium.tabular()
                     )
                 }
             }
@@ -342,17 +340,17 @@ fun IntegratedPlayerOverlay(
                     modifier = Modifier
                         .align(Alignment.Center)
                         .padding(16.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color(0xE6141622),
-                    border = BorderStroke(1.dp, palette.error.copy(alpha = 0.5f))
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color(0xEB1C1C1E),
+                    border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.20f))
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier.padding(18.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "Playback issue",
+                            text = "Playback Issue",
                             color = palette.error,
                             style = MaterialTheme.typography.titleSmall
                         )
@@ -363,14 +361,16 @@ fun IntegratedPlayerOverlay(
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { controller.retry() }) {
-                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text("Retry", modifier = Modifier.padding(start = 6.dp))
-                            }
-                            OutlinedButton(onClick = { controller.minimizeToMiniPlayer() }) {
-                                Text("Minimize", color = Color.White)
-                            }
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ApplePrimaryButton(
+                                text = "Retry",
+                                icon = Icons.Default.Refresh,
+                                onClick = { controller.retry() }
+                            )
+                            AppleTonalButton(
+                                text = "Minimize",
+                                onClick = { controller.minimizeToMiniPlayer() }
+                            )
                         }
                     }
                 }
@@ -442,7 +442,6 @@ fun IntegratedPlayerOverlay(
         }
     }
 
-    // Main responsive container
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -457,8 +456,7 @@ fun IntegratedPlayerOverlay(
             }
 
             windowState.isTabletop -> {
-                // Foldable Tabletop: Cinema above hinge, Tactile Deck below hinge
-                val topPaneHeight = (windowState.hingeBoundsDp?.top ?: 260).dp
+                val topPaneHeight = windowState.tabletopTopPaneHeightDp.dp
                 Column(modifier = Modifier.fillMaxSize()) {
                     VideoSurfaceBox(
                         modifier = Modifier
@@ -485,18 +483,18 @@ fun IntegratedPlayerOverlay(
             }
 
             windowState.isTwoPane -> {
-                // Tablet / Foldable Book / Wide Landscape: 2-Pane Theater View
+                val leftWeight = if (windowState.isBook) windowState.bookLeadingPaneWeight else 0.64f
+                val rightWeight = (1f - leftWeight).coerceAtLeast(0.32f)
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
                         .statusBarsPadding()
                         .navigationBarsPadding()
-                        .padding(14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        .padding(16.dp)
                 ) {
                     Column(
                         modifier = Modifier
-                            .weight(0.64f)
+                            .weight(leftWeight)
                             .fillMaxHeight(),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -504,7 +502,7 @@ fun IntegratedPlayerOverlay(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(16f / 9f)
-                                .clip(RoundedCornerShape(16.dp))
+                                .clip(RoundedCornerShape(18.dp))
                         )
                         PlayerDetailsCard(
                             active = active,
@@ -518,18 +516,19 @@ fun IntegratedPlayerOverlay(
                         )
                     }
 
+                    Spacer(Modifier.width(if (windowState.isBook) windowState.hingeGapDp.dp else 16.dp))
+
                     PlayerUpNextPane(
                         recentPlayable = recentPlayable.filter { it.id != active.id && it.kind != MediaKind.IMAGE },
                         onSelect = { controller.open(it) },
                         modifier = Modifier
-                            .weight(0.36f)
+                            .weight(rightWeight)
                             .fillMaxHeight()
                     )
                 }
             }
 
             else -> {
-                // Compact Portrait Phone: 16:9 Player on top + Details & Up Next below
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -546,7 +545,7 @@ fun IntegratedPlayerOverlay(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth(),
-                        contentPadding = PaddingValues(14.dp),
+                        contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         item {
@@ -566,8 +565,8 @@ fun IntegratedPlayerOverlay(
                         if (upNext.isNotEmpty()) {
                             item {
                                 Text(
-                                    text = "Up Next & Quick Switch",
-                                    style = MaterialTheme.typography.titleSmall,
+                                    text = "Up Next",
+                                    style = MaterialTheme.typography.titleMedium,
                                     color = palette.textPrimary
                                 )
                             }
@@ -623,20 +622,22 @@ private fun PlayerTransportControlsOverlay(
             .fillMaxSize()
             .background(Color.Black.copy(alpha = 0.36f))
     ) {
-        // Top gradient bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopCenter)
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent)
+                        listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent)
                     )
                 )
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onMinimize) {
+            IconButton(
+                onClick = onMinimize,
+                modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+            ) {
                 Icon(
                     imageVector = Icons.Default.KeyboardArrowDown,
                     contentDescription = "Minimize",
@@ -655,12 +656,12 @@ private fun PlayerTransportControlsOverlay(
                     active.subtitle,
                     selectedQualityLabel,
                     if (active.isHls) "HLS" else null,
-                    if (active.isLocalUri) "ON PHONE" else null
+                    if (active.isLocalUri) "VAULT" else null
                 ).joinToString(" · ")
                 if (meta.isNotBlank()) {
                     Text(
                         text = meta,
-                        color = Color.White.copy(alpha = 0.75f),
+                        color = Color.White.copy(alpha = 0.78f),
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -669,78 +670,95 @@ private fun PlayerTransportControlsOverlay(
             }
 
             if (active.kind == MediaKind.VIDEO) {
-                IconButton(onClick = onCycleResize) {
+                IconButton(
+                    onClick = onCycleResize,
+                    modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+                ) {
                     Icon(Icons.Default.AspectRatio, contentDescription = "Resize: $resizeLabel", tint = Color.White)
                 }
             }
             if (onTriggerPip != null) {
-                IconButton(onClick = onTriggerPip) {
+                IconButton(
+                    onClick = onTriggerPip,
+                    modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+                ) {
                     Icon(Icons.Default.PictureInPictureAlt, contentDescription = "Picture in Picture", tint = Color.White)
                 }
             }
-            IconButton(onClick = onClose) {
+            IconButton(
+                onClick = onClose,
+                modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+            ) {
                 Icon(Icons.Default.Close, contentDescription = "Close", tint = Color.White)
             }
         }
 
-        // Center Transport Buttons
+        // Frosted Dark Media Transport Controls (Liquid Glass media chrome)
         Row(
             modifier = Modifier.align(Alignment.Center),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(26.dp)
+            horizontalArrangement = Arrangement.spacedBy(24.dp)
         ) {
-            IconButton(
-                onClick = { onSeekRelative(-10_000L) },
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.45f))
+            Surface(
+                shape = CircleShape,
+                color = Color.Black.copy(alpha = 0.50f),
+                border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.24f))
             ) {
-                Icon(Icons.Default.Replay10, contentDescription = "Back 10s", tint = Color.White, modifier = Modifier.size(26.dp))
-            }
-
-            if (isBuffering) {
-                CircularProgressIndicator(modifier = Modifier.size(48.dp), color = Color.White)
-            } else {
                 IconButton(
-                    onClick = onTogglePlay,
-                    modifier = Modifier
-                        .size(62.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xD98B5CF6))
+                    onClick = { onSeekRelative(-10_000L) },
+                    modifier = Modifier.size(48.dp)
                 ) {
-                    Icon(
-                        imageVector = when {
-                            isEnded -> Icons.Default.Replay
-                            isPlaying -> Icons.Default.Pause
-                            else -> Icons.Default.PlayArrow
-                        },
-                        contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = Color.White,
-                        modifier = Modifier.size(34.dp)
-                    )
+                    Icon(Icons.Default.Replay10, contentDescription = "Back 10s", tint = Color.White, modifier = Modifier.size(26.dp))
                 }
             }
 
-            IconButton(
-                onClick = { onSeekRelative(10_000L) },
-                modifier = Modifier
-                    .size(46.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.45f))
+            if (isBuffering) {
+                CircularProgressIndicator(modifier = Modifier.size(50.dp), color = Color.White)
+            } else {
+                Surface(
+                    shape = CircleShape,
+                    color = Color.Black.copy(alpha = 0.58f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.34f))
+                ) {
+                    IconButton(
+                        onClick = onTogglePlay,
+                        modifier = Modifier.size(64.dp)
+                    ) {
+                        Icon(
+                            imageVector = when {
+                                isEnded -> Icons.Default.Replay
+                                isPlaying -> Icons.Default.Pause
+                                else -> Icons.Default.PlayArrow
+                            },
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            tint = Color.White,
+                            modifier = Modifier.size(34.dp)
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                shape = CircleShape,
+                color = Color.Black.copy(alpha = 0.50f),
+                border = BorderStroke(0.75.dp, Color.White.copy(alpha = 0.24f))
             ) {
-                Icon(Icons.Default.Forward10, contentDescription = "Forward 10s", tint = Color.White, modifier = Modifier.size(26.dp))
+                IconButton(
+                    onClick = { onSeekRelative(10_000L) },
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Icon(Icons.Default.Forward10, contentDescription = "Forward 10s", tint = Color.White, modifier = Modifier.size(26.dp))
+                }
             }
         }
 
-        // Bottom Timeline + Speed / Quality / Mute / Fullscreen Bar
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f))
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.82f))
                     )
                 )
                 .padding(horizontal = 12.dp, vertical = 6.dp)
@@ -759,13 +777,13 @@ private fun PlayerTransportControlsOverlay(
                 },
                 enabled = duration > 0L,
                 colors = SliderDefaults.colors(
-                    thumbColor = Color(0xFF8B5CF6),
-                    activeTrackColor = Color(0xFF8B5CF6),
-                    inactiveTrackColor = Color.White.copy(alpha = 0.3f)
+                    thumbColor = Color.White,
+                    activeTrackColor = Color.White,
+                    inactiveTrackColor = Color.White.copy(alpha = 0.32f)
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(26.dp)
+                    .height(28.dp)
             )
 
             Row(
@@ -781,11 +799,14 @@ private fun PlayerTransportControlsOverlay(
                     Text(
                         text = "${AppPlayerController.formatDurationMs(displayMs)} / ${AppPlayerController.formatDurationMs(duration)}",
                         color = Color.White,
-                        style = MaterialTheme.typography.labelSmall
+                        style = MaterialTheme.typography.labelSmall.tabular()
                     )
-                    IconButton(onClick = onToggleMute, modifier = Modifier.size(34.dp)) {
+                    IconButton(
+                        onClick = onToggleMute,
+                        modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+                    ) {
                         Icon(
-                            imageVector = if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                            imageVector = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
                             contentDescription = if (isMuted) "Unmute" else "Mute",
                             tint = Color.White,
                             modifier = Modifier.size(18.dp)
@@ -795,16 +816,17 @@ private fun PlayerTransportControlsOverlay(
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Box {
                         Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color.White.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(999.dp),
+                            color = Color.White.copy(alpha = 0.16f),
+                            border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.22f)),
                             modifier = Modifier.clickable { showSpeedMenu = true }
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
@@ -812,8 +834,7 @@ private fun PlayerTransportControlsOverlay(
                                 Text(
                                     text = "${speed}x",
                                     color = Color.White,
-                                    fontSize = MaterialTheme.typography.labelSmall.fontSize,
-                                    fontFamily = FontFamily.Monospace
+                                    style = MaterialTheme.typography.labelSmall.tabular()
                                 )
                             }
                         }
@@ -833,12 +854,13 @@ private fun PlayerTransportControlsOverlay(
                     if (active.variants.size > 1) {
                         Box {
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = Color(0xFF8B5CF6).copy(alpha = 0.45f),
+                                shape = RoundedCornerShape(999.dp),
+                                color = Color.White.copy(alpha = 0.22f),
+                                border = BorderStroke(0.5.dp, Color.White.copy(alpha = 0.28f)),
                                 modifier = Modifier.clickable { showQualityMenu = true }
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
@@ -854,9 +876,7 @@ private fun PlayerTransportControlsOverlay(
                                 active.variants.forEach { variant ->
                                     DropdownMenuItem(
                                         text = {
-                                            Text(
-                                                text = variant.label + if (variant.label == selectedQualityLabel) " (Active)" else ""
-                                            )
+                                            Text(variant.label + if (variant.label == selectedQualityLabel) " (Active)" else "")
                                         },
                                         onClick = {
                                             onVariantSelected(variant)
@@ -868,7 +888,10 @@ private fun PlayerTransportControlsOverlay(
                         }
                     }
 
-                    IconButton(onClick = onToggleFullscreen, modifier = Modifier.size(36.dp)) {
+                    IconButton(
+                        onClick = onToggleFullscreen,
+                        modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp)
+                    ) {
                         Icon(
                             imageVector = if (isFullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
                             contentDescription = if (isFullscreen) "Exit Fullscreen" else "Fullscreen",
@@ -923,18 +946,22 @@ private fun TabletopControlDeck(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = listOfNotNull(active.subtitle, selectedQualityLabel, "Tabletop Posture").joinToString(" · "),
+                        text = listOfNotNull(active.subtitle, selectedQualityLabel, "Tabletop").joinToString(" · "),
                         style = MaterialTheme.typography.labelSmall,
                         color = palette.accentText
                     )
                 }
-                Row {
-                    IconButton(onClick = { controller.minimizeToMiniPlayer() }) {
-                        Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Minimize", tint = palette.textPrimary)
-                    }
-                    IconButton(onClick = { controller.close() }) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = palette.textSecondary)
-                    }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    AppleIconPillButton(
+                        icon = Icons.Default.KeyboardArrowDown,
+                        contentDescription = "Minimize",
+                        onClick = { controller.minimizeToMiniPlayer() }
+                    )
+                    AppleIconPillButton(
+                        icon = Icons.Default.Close,
+                        contentDescription = "Close",
+                        onClick = { controller.close() }
+                    )
                 }
             }
 
@@ -955,8 +982,8 @@ private fun TabletopControlDeck(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(AppPlayerController.formatDurationMs(currentPos), style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
-                    Text(AppPlayerController.formatDurationMs(duration), style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+                    Text(AppPlayerController.formatDurationMs(currentPos), style = MaterialTheme.typography.labelSmall.tabular(), color = palette.textSecondary)
+                    Text(AppPlayerController.formatDurationMs(duration), style = MaterialTheme.typography.labelSmall.tabular(), color = palette.textSecondary)
                 }
             }
 
@@ -965,41 +992,51 @@ private fun TabletopControlDeck(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                IconButton(onClick = { controller.toggleMute() }) {
-                    Icon(if (isMuted) Icons.Default.VolumeOff else Icons.Default.VolumeUp, contentDescription = "Mute")
-                }
-                Spacer(Modifier.width(12.dp))
-                OutlinedButton(onClick = { controller.seekRelative(-10_000L) }) {
-                    Icon(Icons.Default.Replay10, contentDescription = null)
-                    Text("10s", modifier = Modifier.padding(start = 4.dp))
-                }
+                AppleIconPillButton(
+                    icon = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                    contentDescription = "Mute",
+                    onClick = { controller.toggleMute() }
+                )
+                Spacer(Modifier.width(10.dp))
+                AppleTonalButton(
+                    text = "10s",
+                    icon = Icons.Default.Replay10,
+                    onClick = { controller.seekRelative(-10_000L) }
+                )
                 Spacer(Modifier.width(14.dp))
-                Button(
-                    onClick = { controller.togglePlayPause() },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent),
-                    modifier = Modifier.size(64.dp),
+                Surface(
                     shape = CircleShape,
-                    contentPadding = PaddingValues(0.dp)
+                    color = palette.accent,
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .clickable { controller.togglePlayPause() }
                 ) {
-                    Icon(
-                        imageVector = when {
-                            isEnded -> Icons.Default.Replay
-                            isPlaying -> Icons.Default.Pause
-                            else -> Icons.Default.PlayArrow
-                        },
-                        contentDescription = "Play/Pause",
-                        modifier = Modifier.size(32.dp)
-                    )
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = when {
+                                isEnded -> Icons.Default.Replay
+                                isPlaying -> Icons.Default.Pause
+                                else -> Icons.Default.PlayArrow
+                            },
+                            contentDescription = "Play/Pause",
+                            tint = Color.White,
+                            modifier = Modifier.size(32.dp)
+                        )
+                    }
                 }
                 Spacer(Modifier.width(14.dp))
-                OutlinedButton(onClick = { controller.seekRelative(10_000L) }) {
-                    Icon(Icons.Default.Forward10, contentDescription = null)
-                    Text("10s", modifier = Modifier.padding(start = 4.dp))
-                }
-                Spacer(Modifier.width(12.dp))
-                IconButton(onClick = { controller.setFullscreen(true) }) {
-                    Icon(Icons.Default.Fullscreen, contentDescription = "Fullscreen")
-                }
+                AppleTonalButton(
+                    text = "10s",
+                    icon = Icons.Default.Forward10,
+                    onClick = { controller.seekRelative(10_000L) }
+                )
+                Spacer(Modifier.width(10.dp))
+                AppleIconPillButton(
+                    icon = Icons.Default.Fullscreen,
+                    contentDescription = "Fullscreen",
+                    onClick = { controller.setFullscreen(true) }
+                )
             }
 
             Row(
@@ -1010,30 +1047,34 @@ private fun TabletopControlDeck(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 listOf(0.75f, 1.0f, 1.25f, 1.5f).forEach { sp ->
-                    FilterChip(
-                        selected = speed == sp,
-                        onClick = { controller.setSpeed(sp) },
-                        label = { Text("${sp}x") }
+                    AppleTonalButton(
+                        text = "${sp}x",
+                        accentTinted = speed == sp,
+                        onClick = { controller.setSpeed(sp) }
                     )
                 }
                 active.variants.forEach { v ->
-                    FilterChip(
-                        selected = v.label == selectedQualityLabel,
-                        onClick = { controller.selectVariant(v) },
-                        label = { Text(v.label) }
+                    AppleTonalButton(
+                        text = v.label,
+                        accentTinted = v.label == selectedQualityLabel,
+                        onClick = { controller.selectVariant(v) }
                     )
                 }
                 if (active.onSaveToPhone != null && !active.isLocalUri) {
-                    OutlinedButton(onClick = active.onSaveToPhone) {
-                        Icon(Icons.Default.SaveAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text("Save to Phone", modifier = Modifier.padding(start = 4.dp))
-                    }
+                    AppleTonalButton(
+                        text = "Save to Vault",
+                        icon = Icons.Default.SaveAlt,
+                        accentTinted = true,
+                        onClick = active.onSaveToPhone
+                    )
                 }
                 if (active.onShare != null) {
-                    OutlinedButton(onClick = active.onShare) {
-                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text("Share", modifier = Modifier.padding(start = 4.dp))
-                    }
+                    AppleTonalButton(
+                        text = "Share",
+                        icon = Icons.Default.Share,
+                        accentTinted = true,
+                        onClick = active.onShare
+                    )
                 }
             }
         }
@@ -1053,35 +1094,29 @@ private fun PlayerDetailsCard(
 ) {
     val palette = LocalAstryxPalette.current
     AstryxCard(emphasized = true) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Top
-        ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = active.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = palette.textPrimary,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (!active.subtitle.isNullOrBlank()) {
-                        AstryxStatusBadge(active.subtitle, AstryxTone.Info)
-                    }
-                    if (!selectedQualityLabel.isNullOrBlank()) {
-                        AstryxStatusBadge(selectedQualityLabel, AstryxTone.Accent)
-                    }
-                    if (active.isHls) {
-                        AstryxStatusBadge("M3U8 HLS", AstryxTone.Accent)
-                    }
-                    if (active.isLocalUri) {
-                        AstryxStatusBadge("ON PHONE", AstryxTone.Success)
-                    }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = active.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.textPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (!active.subtitle.isNullOrBlank()) {
+                    AstryxStatusBadge(active.subtitle, AstryxTone.Info)
+                }
+                if (!selectedQualityLabel.isNullOrBlank()) {
+                    AstryxStatusBadge(selectedQualityLabel, AstryxTone.Accent)
+                }
+                if (active.isHls) {
+                    AstryxStatusBadge("M3U8 HLS", AstryxTone.Accent)
+                }
+                if (active.isLocalUri) {
+                    AstryxStatusBadge("PRIVATE VAULT", AstryxTone.Success, showDot = true)
                 }
             }
         }
@@ -1094,12 +1129,12 @@ private fun PlayerDetailsCard(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Quality:", style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
+                Text("Quality", style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
                 active.variants.forEach { variant ->
-                    FilterChip(
-                        selected = variant.label == selectedQualityLabel,
-                        onClick = { onSelectVariant(variant) },
-                        label = { Text(variant.label) }
+                    AppleTonalButton(
+                        text = variant.label,
+                        accentTinted = variant.label == selectedQualityLabel,
+                        onClick = { onSelectVariant(variant) }
                     )
                 }
             }
@@ -1111,33 +1146,37 @@ private fun PlayerDetailsCard(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Button(
-                onClick = onFullscreen,
-                colors = ButtonDefaults.buttonColors(containerColor = palette.accent)
-            ) {
-                Icon(Icons.Default.Fullscreen, contentDescription = null, modifier = Modifier.size(16.dp))
-                Text("Fullscreen", modifier = Modifier.padding(start = 6.dp))
-            }
+            ApplePrimaryButton(
+                text = "Fullscreen",
+                icon = Icons.Default.Fullscreen,
+                onClick = onFullscreen
+            )
             if (onSaveToPhone != null && !active.isLocalUri) {
-                OutlinedButton(onClick = onSaveToPhone) {
-                    Icon(Icons.Default.SaveAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text("Save to Phone", modifier = Modifier.padding(start = 6.dp))
-                }
+                AppleTonalButton(
+                    text = "Save to Vault",
+                    icon = Icons.Default.SaveAlt,
+                    accentTinted = true,
+                    onClick = onSaveToPhone
+                )
             }
             if (onShare != null) {
-                OutlinedButton(onClick = onShare) {
-                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text("Share", modifier = Modifier.padding(start = 6.dp))
-                }
+                AppleTonalButton(
+                    text = "Share",
+                    icon = Icons.Default.Share,
+                    accentTinted = true,
+                    onClick = onShare
+                )
             }
-            OutlinedButton(onClick = onMinimize) {
-                Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(16.dp))
-                Text("Mini-Player", modifier = Modifier.padding(start = 4.dp))
-            }
-            OutlinedButton(onClick = onClose) {
-                Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
-                Text("Close", modifier = Modifier.padding(start = 4.dp))
-            }
+            AppleTonalButton(
+                text = "Minimize",
+                icon = Icons.Default.KeyboardArrowDown,
+                onClick = onMinimize
+            )
+            AppleIconPillButton(
+                icon = Icons.Default.Close,
+                contentDescription = "Close player",
+                onClick = onClose
+            )
         }
     }
 }
@@ -1149,10 +1188,10 @@ private fun PlayerUpNextPane(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalAstryxPalette.current
-    AstryxCard(modifier = modifier, contentPadding = PaddingValues(12.dp)) {
+    AstryxCard(modifier = modifier, contentPadding = PaddingValues(14.dp)) {
         Text(
             text = "Recent Library (${recentPlayable.size})",
-            style = MaterialTheme.typography.titleSmall,
+            style = MaterialTheme.typography.titleMedium,
             color = palette.textPrimary
         )
         if (recentPlayable.isEmpty()) {
@@ -1183,10 +1222,11 @@ private fun UpNextRowCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(10.dp),
-        color = palette.muted,
-        border = BorderStroke(1.dp, palette.borderSubtle)
+        shape = RoundedCornerShape(12.dp),
+        color = palette.muted.copy(alpha = 0.65f),
+        border = BorderStroke(0.5.dp, palette.borderSubtle)
     ) {
         Row(
             modifier = Modifier
@@ -1198,8 +1238,8 @@ private fun UpNextRowCard(
             Box(
                 modifier = Modifier
                     .size(64.dp, 40.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(palette.elevated),
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(palette.surface),
                 contentAlignment = Alignment.Center
             ) {
                 if (!item.thumbnailUrl.isNullOrBlank()) {
@@ -1213,7 +1253,7 @@ private fun UpNextRowCard(
                     Icon(
                         imageVector = if (item.kind == MediaKind.AUDIO) Icons.Default.Audiotrack else Icons.Default.PlayArrow,
                         contentDescription = null,
-                        tint = palette.accent,
+                        tint = palette.accentText,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -1221,8 +1261,7 @@ private fun UpNextRowCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = item.title,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                     color = palette.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

@@ -6,29 +6,31 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.SystemUpdateAlt
-import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,14 +43,23 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kvdownload.app.api.RetrofitClient
 import com.kvdownload.app.api.StorageUpdateRequest
 import com.kvdownload.app.storage.PhoneDownloadManager
+import com.kvdownload.app.ui.adaptive.LocalBottomChromePadding
 import com.kvdownload.app.ui.adaptive.LocalWindowState
-import com.kvdownload.app.ui.components.AstryxCard
-import com.kvdownload.app.ui.components.AstryxGradientButton
+import com.kvdownload.app.ui.components.AppleGroupedSection
+import com.kvdownload.app.ui.components.ApplePrimaryButton
+import com.kvdownload.app.ui.components.AppleRowDivider
+import com.kvdownload.app.ui.components.AppleScreenHeader
+import com.kvdownload.app.ui.components.AppleSegmentedControl
+import com.kvdownload.app.ui.components.AppleSettingRow
+import com.kvdownload.app.ui.components.AppleSquircleIcon
+import com.kvdownload.app.ui.components.AppleTonalButton
 import com.kvdownload.app.ui.components.AstryxStatusBadge
 import com.kvdownload.app.ui.components.AstryxTone
 import com.kvdownload.app.ui.theme.LocalAstryxPalette
@@ -56,7 +67,6 @@ import com.kvdownload.app.update.AppUpdateInfo
 import com.kvdownload.app.update.AppUpdateManager
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     serverUrl: String,
@@ -72,26 +82,29 @@ fun SettingsScreen(
 ) {
     val scope = rememberCoroutineScope()
     val windowState = LocalWindowState.current
+    val bottomChromePadding = LocalBottomChromePadding.current
     val palette = LocalAstryxPalette.current
+    val hPad = windowState.contentHorizontalPaddingDp.dp
 
     val autoSave by phoneDownloadManager.autoSaveEnabled.collectAsState()
     val organizeByChannel by phoneDownloadManager.organizeByChannel.collectAsState()
     val organizeByType by phoneDownloadManager.organizeByMediaType.collectAsState()
+    val savedFiles by phoneDownloadManager.savedFiles.collectAsState()
 
     val (installedVersion, installedCode) = remember { appUpdateManager.getInstalledVersion() }
     var isCheckingUpdate by remember { mutableStateOf(false) }
     var updateStatusText by remember(availableUpdate) {
         mutableStateOf(
             when {
-                availableUpdate == null -> "Tap \"Check for Updates\" to check GitHub & syno.vndns.net"
-                availableUpdate.hasUpdate -> "New update ready: v${availableUpdate.latestVersion}"
+                availableUpdate == null -> "Check GitHub & syno.vndns.net for updates"
+                availableUpdate.hasUpdate -> "Update ready: v${availableUpdate.latestVersion}"
                 else -> "Up to date (v${availableUpdate.latestVersion})"
             }
         )
     }
 
     var serverUrlInput by remember(serverUrl) { mutableStateOf(serverUrl) }
-    var connectionStatus by remember { mutableStateOf("Not tested yet") }
+    var connectionStatus by remember { mutableStateOf("Ready") }
 
     var serverDownloadPath by remember { mutableStateOf("") }
     var serverOrganizeMode by remember { mutableStateOf("category_channel") }
@@ -118,83 +131,154 @@ fun SettingsScreen(
     }
 
     @Composable
-    fun ServerCard() {
-        SettingsCard("KV Download Server") {
-            OutlinedTextField(
-                value = serverUrlInput,
-                onValueChange = { serverUrlInput = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("Server URL (LAN or Public Domain)") },
-                placeholder = { Text(RetrofitClient.DEFAULT_SERVER_URL) }
+    fun AppearanceSection() {
+        val modes = listOf("system", "light", "dark")
+        val labels = listOf("System", "Light", "Dark")
+        AppleGroupedSection(header = "Appearance") {
+            AppleSettingRow(
+                icon = Icons.Default.Palette,
+                iconBackground = palette.accent,
+                title = "Theme",
+                subtitle = "Matches system dark or light preference"
             )
-            Text(
-                text = "Status: $connectionStatus",
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.textSecondary
-            )
-            AstryxGradientButton(
-                text = "Save & Test Connection",
-                onClick = {
-                    onServerUrlChanged(serverUrlInput)
-                    connectionStatus = "Testing..."
-                    scope.launch {
-                        try {
-                            val resp = RetrofitClient.getApi().health()
-                            connectionStatus = if (resp.isSuccessful) {
-                                "Connected (${RetrofitClient.getBaseUrl()})"
-                            } else {
-                                "HTTP ${resp.code()}"
-                            }
-                        } catch (e: Exception) {
-                            connectionStatus = "Error: ${e.message}"
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
+            AppleRowDivider()
+            Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                AppleSegmentedControl(
+                    items = labels,
+                    selectedIndex = modes.indexOf(themeMode).coerceAtLeast(0),
+                    onSelect = { idx -> onThemeModeChanged(modes[idx]) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 
     @Composable
-    fun PhoneStorageCard() {
-        SettingsCard("Private Phone Vault (App-Only)") {
-            SettingSwitchRow(
-                title = "Auto-Save Completed Downloads",
-                subtitle = "Automatically save completed server tasks privately inside KV Download",
-                checked = autoSave,
-                onCheckedChange = { phoneDownloadManager.setAutoSaveEnabled(it) }
-            )
-            SettingSwitchRow(
-                title = "Group Folders by Channel / Album",
-                subtitle = "Organizes Private Vault/<Category>/<Channel> inside app storage",
-                checked = organizeByChannel,
-                onCheckedChange = { phoneDownloadManager.setOrganizeByChannel(it) }
-            )
-            SettingSwitchRow(
-                title = "Separate by Media Type",
-                subtitle = "Organizes Videos, Audio, Photos & Archives inside app-private storage",
-                checked = organizeByType,
-                onCheckedChange = { phoneDownloadManager.setOrganizeByMediaType(it) }
-            )
-            Text(
-                text = "App-only isolation active: downloaded phone files stay strictly inside KV Download's private vault and never appear in Gallery or other apps.",
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.accentText
-            )
-            val ctx = LocalContext.current
-            val pm = remember { ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager }
-            val isUnrestricted = remember(pm) {
-                pm?.isIgnoringBatteryOptimizations(ctx.packageName) == true
-            }
-            Text(
-                text = "Speed & Background Engine: Foreground dataSync service + up to 3 concurrent files (6 Range connections per direct file / 12 workers per HLS stream).",
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.textSecondary
-            )
-            if (!isUnrestricted) {
-                OutlinedButton(
+    fun ServerSection() {
+        AppleGroupedSection(
+            header = "NAS Server Connection",
+            footer = "Status: $connectionStatus"
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    AppleSquircleIcon(
+                        icon = Icons.Default.Cloud,
+                        backgroundColor = Color(0xFF007AFF),
+                        size = 32.dp
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Server Endpoint", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                        Text("LAN IP or public HTTPS domain", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                    }
+                }
+
+                OutlinedTextField(
+                    value = serverUrlInput,
+                    onValueChange = { serverUrlInput = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = palette.muted.copy(alpha = 0.45f),
+                        unfocusedContainerColor = palette.muted.copy(alpha = 0.45f),
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = palette.borderSubtle
+                    ),
+                    placeholder = { Text(RetrofitClient.DEFAULT_SERVER_URL) }
+                )
+
+                ApplePrimaryButton(
+                    text = "Save & Test Connection",
                     onClick = {
+                        onServerUrlChanged(serverUrlInput)
+                        connectionStatus = "Testing..."
+                        scope.launch {
+                            try {
+                                val resp = RetrofitClient.getApi().health()
+                                connectionStatus = if (resp.isSuccessful) {
+                                    "Connected (${RetrofitClient.getBaseUrl()})"
+                                } else {
+                                    "HTTP ${resp.code()}"
+                                }
+                            } catch (e: Exception) {
+                                connectionStatus = "Error: ${e.message}"
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+
+    @Composable
+    fun PhoneVaultSection() {
+        val ctx = LocalContext.current
+        val pm = remember { ctx.getSystemService(Context.POWER_SERVICE) as? PowerManager }
+        val isUnrestricted = remember(pm) {
+            pm?.isIgnoringBatteryOptimizations(ctx.packageName) == true
+        }
+
+        AppleGroupedSection(
+            header = "Private Phone Vault",
+            footer = "6 parallel Range connections & 12-worker HLS engine. Files remain hidden from other apps."
+        ) {
+            AppleSettingRow(
+                icon = Icons.Default.Lock,
+                iconBackground = palette.success,
+                title = "Vault Storage",
+                subtitle = phoneDownloadManager.vaultLocationHint(),
+                valueText = "${savedFiles.size} files"
+            )
+            AppleRowDivider()
+            AppleSettingRow(
+                title = "Auto-Save Completed",
+                subtitle = "Automatically cache finished server tasks in Vault",
+                trailing = {
+                    Switch(
+                        checked = autoSave,
+                        onCheckedChange = { phoneDownloadManager.setAutoSaveEnabled(it) }
+                    )
+                }
+            )
+            AppleRowDivider()
+            AppleSettingRow(
+                title = "Group by Channel / Album",
+                subtitle = "Organize Vault subfolders by creator",
+                trailing = {
+                    Switch(
+                        checked = organizeByChannel,
+                        onCheckedChange = { phoneDownloadManager.setOrganizeByChannel(it) }
+                    )
+                }
+            )
+            AppleRowDivider()
+            AppleSettingRow(
+                title = "Separate by Media Type",
+                subtitle = "Split Video, Audio, Photos & Archives",
+                trailing = {
+                    Switch(
+                        checked = organizeByType,
+                        onCheckedChange = { phoneDownloadManager.setOrganizeByMediaType(it) }
+                    )
+                }
+            )
+            AppleRowDivider()
+            AppleSettingRow(
+                icon = Icons.Default.BatteryChargingFull,
+                iconBackground = if (isUnrestricted) palette.success else palette.warning,
+                title = "Background Battery Access",
+                subtitle = if (isUnrestricted) "Unrestricted background downloads enabled" else "Tap to exempt from battery optimization",
+                valueText = if (isUnrestricted) "Active" else null,
+                showChevron = !isUnrestricted,
+                onClick = if (!isUnrestricted) {
+                    {
                         runCatching {
                             ctx.startActivity(
                                 Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
@@ -202,152 +286,103 @@ fun SettingsScreen(
                                 }
                             )
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Allow Unrestricted Battery for Long Background Downloads")
-                }
-            } else {
-                Text(
-                    text = "Battery saver exempt: Unrestricted background execution active.",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.success
-                )
-            }
+                    }
+                } else null
+            )
         }
     }
 
     @Composable
-    fun ServerOrgCard() {
-        SettingsCard("Server Folder Organization") {
-            OutlinedTextField(
-                value = serverDownloadPath,
-                onValueChange = { serverDownloadPath = it },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = { Text("Server Download Directory") }
-            )
-
-            Text("Folder Structure Mode", style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+    fun ServerOrgSection() {
+        val modes = listOf(
+            "category_channel" to "Cat / Ch",
+            "channel_category" to "Ch / Cat",
+            "platform_channel" to "Site / Ch",
+            "flat_category" to "Flat"
+        )
+        AppleGroupedSection(header = "Server Folder Organization") {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                listOf(
-                    "category_channel" to "Category/Channel",
-                    "channel_category" to "Channel/Category",
-                    "platform_channel" to "Platform/Channel",
-                    "flat_category" to "Flat Category"
-                ).forEach { (key, label) ->
-                    FilterChip(
-                        selected = serverOrganizeMode == key,
-                        onClick = { serverOrganizeMode = key },
-                        label = { Text(label) }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    AppleSquircleIcon(
+                        icon = Icons.Default.Folder,
+                        backgroundColor = Color(0xFFFF9500),
+                        size = 32.dp
                     )
-                }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = {
-                        scope.launch {
-                            try {
-                                RetrofitClient.getApi().updateStorageSettings(
-                                    StorageUpdateRequest(
-                                        downloadDir = serverDownloadPath.trim(),
-                                        path = serverDownloadPath.trim(),
-                                        organizeMode = serverOrganizeMode
-                                    )
-                                )
-                                val res = RetrofitClient.getApi().organizeLibrary()
-                                onShowMessage("Organized server library (${res.movedFiles} moved)")
-                            } catch (e: Exception) {
-                                onShowMessage(e.message ?: "Organize failed")
-                            }
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Re-Organize Now") }
-
-                Button(
-                    onClick = {
-                        scope.launch {
-                            try {
-                                RetrofitClient.getApi().updateStorageSettings(
-                                    StorageUpdateRequest(
-                                        downloadDir = serverDownloadPath.trim(),
-                                        path = serverDownloadPath.trim(),
-                                        organizeMode = serverOrganizeMode
-                                    )
-                                )
-                                onShowMessage("Saved server organization settings")
-                            } catch (e: Exception) {
-                                onShowMessage(e.message ?: "Save failed")
-                            }
-                        }
-                    },
-                    modifier = Modifier.weight(1f)
-                ) { Text("Save Server") }
-            }
-        }
-    }
-
-    @Composable
-    fun EngineCard() {
-        SettingsCard("Extraction & Queue Engine") {
-            Text(
-                text = "yt-dlp version: $ytdlpVersion",
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.textSecondary
-            )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf("stable", "nightly", "master").forEach { ch ->
-                    FilterChip(
-                        selected = ytdlpChannel == ch,
-                        onClick = { ytdlpChannel = ch },
-                        label = { Text(ch.replaceFirstChar { it.uppercase() }) }
-                    )
-                }
-            }
-
-            OutlinedButton(
-                onClick = {
-                    scope.launch {
-                        try {
-                            val res = RetrofitClient.getApi().updateYtDlpChannel(ytdlpChannel)
-                            val ver = RetrofitClient.getApi().getYtDlpVersion()
-                            ytdlpVersion = ver.version
-                            onShowMessage(res.message)
-                        } catch (e: Exception) {
-                            onShowMessage(e.message ?: "Update failed")
-                        }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Download Directory", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                        Text("Server storage path & auto-sort layout", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
                     }
                 }
-            ) { Text("Update yt-dlp Engine") }
 
-            Text("Concurrent Server Workers: $workerCount", style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                listOf(1, 2, 3, 4, 6, 8).forEach { count ->
-                    FilterChip(
-                        selected = workerCount == count,
+                OutlinedTextField(
+                    value = serverDownloadPath,
+                    onValueChange = { serverDownloadPath = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = palette.muted.copy(alpha = 0.45f),
+                        unfocusedContainerColor = palette.muted.copy(alpha = 0.45f),
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = palette.borderSubtle
+                    ),
+                    placeholder = { Text("/volume1/...") }
+                )
+
+                AppleSegmentedControl(
+                    items = modes.map { it.second },
+                    selectedIndex = modes.indexOfFirst { it.first == serverOrganizeMode }.coerceAtLeast(0),
+                    onSelect = { idx -> serverOrganizeMode = modes[idx].first },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AppleTonalButton(
+                        text = "Re-Organize",
+                        modifier = Modifier.weight(1f),
                         onClick = {
-                            workerCount = count
                             scope.launch {
                                 try {
-                                    RetrofitClient.getApi().setWorkers(count)
-                                    onShowMessage("Workers set to $count")
-                                } catch (_: Exception) {}
+                                    RetrofitClient.getApi().updateStorageSettings(
+                                        StorageUpdateRequest(
+                                            downloadDir = serverDownloadPath.trim(),
+                                            path = serverDownloadPath.trim(),
+                                            organizeMode = serverOrganizeMode
+                                        )
+                                    )
+                                    val res = RetrofitClient.getApi().organizeLibrary()
+                                    onShowMessage("Organized server library (${res.movedFiles} moved)")
+                                } catch (e: Exception) {
+                                    onShowMessage(e.message ?: "Organize failed")
+                                }
                             }
-                        },
-                        label = { Text("$count") }
+                        }
+                    )
+                    ApplePrimaryButton(
+                        text = "Save Path",
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            scope.launch {
+                                try {
+                                    RetrofitClient.getApi().updateStorageSettings(
+                                        StorageUpdateRequest(
+                                            downloadDir = serverDownloadPath.trim(),
+                                            path = serverDownloadPath.trim(),
+                                            organizeMode = serverOrganizeMode
+                                        )
+                                    )
+                                    onShowMessage("Saved server organization settings")
+                                } catch (e: Exception) {
+                                    onShowMessage(e.message ?: "Save failed")
+                                }
+                            }
+                        }
                     )
                 }
             }
@@ -355,68 +390,128 @@ fun SettingsScreen(
     }
 
     @Composable
-    fun AppearanceCard() {
-        SettingsCard("Appearance (Astryx Studio)") {
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                listOf("system" to "System", "light" to "Light", "dark" to "Dark").forEachIndexed { idx, (mode, label) ->
-                    SegmentedButton(
-                        selected = themeMode == mode,
-                        onClick = { onThemeModeChanged(mode) },
-                        shape = SegmentedButtonDefaults.itemShape(index = idx, count = 3)
-                    ) { Text(label) }
-                }
-            }
-        }
-    }
-
-    @Composable
-    fun AppUpdateCard() {
-        SettingsCard("App Version & Updates") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+    fun EngineSection() {
+        val channels = listOf("stable", "nightly", "master")
+        val workerChoices = listOf(1, 2, 3, 4, 6, 8)
+        AppleGroupedSection(header = "Extraction & Queue Engine") {
+            AppleSettingRow(
+                icon = Icons.Default.Build,
+                iconBackground = Color(0xFF0EA5E9),
+                title = "yt-dlp Engine",
+                subtitle = "Current server extractor release",
+                valueText = ytdlpVersion
+            )
+            AppleRowDivider()
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Installed: v$installedVersion (Build $installedCode)",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = palette.textPrimary
-                    )
-                    Text(
-                        text = updateStatusText,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (availableUpdate?.hasUpdate == true) palette.warning else palette.textSecondary
-                    )
-                }
-                AstryxStatusBadge(
-                    text = if (availableUpdate?.hasUpdate == true) {
-                        "UPDATE v${availableUpdate.latestVersion}"
-                    } else {
-                        "UP TO DATE"
-                    },
-                    tone = if (availableUpdate?.hasUpdate == true) AstryxTone.Warning else AstryxTone.Success
+                AppleSegmentedControl(
+                    items = channels.map { it.replaceFirstChar { c -> c.uppercase() } },
+                    selectedIndex = channels.indexOf(ytdlpChannel).coerceAtLeast(0),
+                    onSelect = { idx -> ytdlpChannel = channels[idx] },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                AppleTonalButton(
+                    text = "Update yt-dlp ($ytdlpChannel)",
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        scope.launch {
+                            try {
+                                val res = RetrofitClient.getApi().updateYtDlpChannel(ytdlpChannel)
+                                val ver = RetrofitClient.getApi().getYtDlpVersion()
+                                ytdlpVersion = ver.version
+                                onShowMessage(res.message)
+                            } catch (e: Exception) {
+                                onShowMessage(e.message ?: "Update failed")
+                            }
+                        }
+                    }
                 )
             }
+            AppleRowDivider()
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "Concurrent Server Workers: $workerCount",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = palette.textPrimary
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    workerChoices.forEach { count ->
+                        AppleTonalButton(
+                            text = "$count",
+                            accentTinted = workerCount == count,
+                            onClick = {
+                                workerCount = count
+                                scope.launch {
+                                    try {
+                                        RetrofitClient.getApi().setWorkers(count)
+                                        onShowMessage("Workers set to $count")
+                                    } catch (_: Exception) {}
+                                }
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun AppUpdateSection() {
+        AppleGroupedSection(header = "App Version & Updates") {
+            AppleSettingRow(
+                icon = Icons.Default.SystemUpdateAlt,
+                iconBackground = if (availableUpdate?.hasUpdate == true) palette.warning else Color(0xFF6366F1),
+                title = "KV Download v$installedVersion",
+                subtitle = updateStatusText,
+                trailing = {
+                    AstryxStatusBadge(
+                        text = if (availableUpdate?.hasUpdate == true) {
+                            "v${availableUpdate.latestVersion}"
+                        } else {
+                            "LATEST"
+                        },
+                        tone = if (availableUpdate?.hasUpdate == true) AstryxTone.Warning else AstryxTone.Success,
+                        showDot = true
+                    )
+                }
+            )
 
             if (availableUpdate?.hasUpdate == true && availableUpdate.releaseNotes.isNotBlank()) {
+                AppleRowDivider()
                 Text(
                     text = availableUpdate.releaseNotes,
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.textSecondary,
-                    maxLines = 3
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
                 )
             }
 
+            AppleRowDivider()
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                AstryxGradientButton(
-                    text = if (isCheckingUpdate) "Checking..." else "Check for Updates",
+                ApplePrimaryButton(
+                    text = if (isCheckingUpdate) "Checking..." else "Check Updates",
                     icon = Icons.Default.SystemUpdateAlt,
                     loading = isCheckingUpdate,
                     enabled = !isCheckingUpdate,
+                    modifier = Modifier.weight(1f),
                     onClick = {
                         isCheckingUpdate = true
                         updateStatusText = "Checking server & GitHub releases..."
@@ -438,11 +533,13 @@ fun SettingsScreen(
                                 onShowMessage("Update check failed: $msg")
                             }
                         }
-                    },
-                    modifier = Modifier.weight(1f)
+                    }
                 )
 
-                OutlinedButton(
+                AppleTonalButton(
+                    text = "Install APK",
+                    icon = Icons.Default.Download,
+                    enabled = !isCheckingUpdate,
                     onClick = {
                         val existing = availableUpdate
                         if (existing != null) {
@@ -470,76 +567,72 @@ fun SettingsScreen(
                                 }
                             }
                         }
-                    },
-                    enabled = !isCheckingUpdate
-                ) {
-                    Icon(Icons.Default.Download, contentDescription = null)
-                    Text("Install APK", modifier = Modifier.padding(start = 6.dp))
-                }
+                    }
+                )
             }
         }
     }
 
-    if (windowState.isTwoPane) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            item { AppUpdateCard() }
-            item { ServerCard() }
-            item { PhoneStorageCard() }
-            item { ServerOrgCard() }
-            item { EngineCard() }
-            item { AppearanceCard() }
-        }
-    } else {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item { AppUpdateCard() }
-            item { ServerCard() }
-            item { PhoneStorageCard() }
-            item { ServerOrgCard() }
-            item { EngineCard() }
-            item { AppearanceCard() }
-        }
-    }
-}
-
-@Composable
-private fun SettingsCard(
-    title: String,
-    content: @Composable () -> Unit
-) {
-    val palette = LocalAstryxPalette.current
-    AstryxCard {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
-        content()
-    }
-}
-
-@Composable
-private fun SettingSwitchRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    val palette = LocalAstryxPalette.current
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+    Box(
+        modifier = Modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium, color = palette.textPrimary)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+        LazyColumn(
+            modifier = Modifier
+                .widthIn(max = 1040.dp)
+                .fillMaxSize(),
+            contentPadding = PaddingValues(
+                start = hPad,
+                end = hPad,
+                top = 8.dp,
+                bottom = bottomChromePadding
+            ),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item {
+                AppleScreenHeader(
+                    title = "Settings",
+                    subtitle = "Server endpoint, private vault & extraction engine"
+                )
+            }
+
+            if (windowState.isTwoPane) {
+                item {
+                    val leftWeight = if (windowState.isBook) windowState.bookLeadingPaneWeight else 0.5f
+                    val rightWeight = (1f - leftWeight).coerceAtLeast(0.42f)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(leftWeight),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            AppearanceSection()
+                            ServerSection()
+                            PhoneVaultSection()
+                        }
+
+                        Spacer(Modifier.width(if (windowState.isBook) windowState.hingeGapDp.dp else 18.dp))
+
+                        Column(
+                            modifier = Modifier.weight(rightWeight),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            AppUpdateSection()
+                            ServerOrgSection()
+                            EngineSection()
+                        }
+                    }
+                }
+            } else {
+                item { AppearanceSection() }
+                item { ServerSection() }
+                item { AppUpdateSection() }
+                item { PhoneVaultSection() }
+                item { ServerOrgSection() }
+                item { EngineSection() }
+            }
         }
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

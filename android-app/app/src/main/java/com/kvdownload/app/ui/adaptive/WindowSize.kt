@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import kotlin.math.roundToInt
@@ -35,6 +36,19 @@ enum class FoldPosture {
     Book
 }
 
+enum class NavigationLayout {
+    BottomTabBar,
+    NavigationRail,
+    CollapsibleSidebar
+}
+
+enum class FormFactor {
+    Phone,
+    FoldableUnfolded,
+    Tablet,
+    Desktop
+}
+
 data class HingeRectDp(
     val left: Int,
     val top: Int,
@@ -53,20 +67,71 @@ data class WindowState(
     val isLandscape: Boolean get() = widthDp > heightDp
     val isTabletop: Boolean get() = foldPosture == FoldPosture.Tabletop && (hingeBoundsDp?.top ?: 0) > 120
     val isBook: Boolean get() = foldPosture == FoldPosture.Book && (hingeBoundsDp?.left ?: 0) > 200
+    val isDesktop: Boolean get() = widthDp >= 1100 && !isBook && !isTabletop
+
     val useNavigationRail: Boolean
         get() = widthClass == WidthClass.Expanded ||
             foldPosture == FoldPosture.Book ||
             (widthClass == WidthClass.Medium && isLandscape)
+
     val isTwoPane: Boolean
         get() = widthClass == WidthClass.Expanded ||
             foldPosture == FoldPosture.Book ||
             (widthClass == WidthClass.Medium && isLandscape)
+
+    val formFactor: FormFactor
+        get() = when {
+            isDesktop -> FormFactor.Desktop
+            isBook || isTabletop || (widthClass == WidthClass.Medium && widthDp in 600..839 && heightDp in 600..900) ->
+                FormFactor.FoldableUnfolded
+            widthClass == WidthClass.Expanded || widthClass == WidthClass.Medium -> FormFactor.Tablet
+            else -> FormFactor.Phone
+        }
+
+    val navigationLayout: NavigationLayout
+        get() = when {
+            (widthClass == WidthClass.Expanded && !isBook) || (isBook && widthDp >= 900) ->
+                NavigationLayout.CollapsibleSidebar
+            useNavigationRail -> NavigationLayout.NavigationRail
+            else -> NavigationLayout.BottomTabBar
+        }
+
+    val defaultSidebarExpanded: Boolean
+        get() = widthDp >= 1024 && !isBook
+
+    val contentHorizontalPaddingDp: Int
+        get() = when {
+            isDesktop -> 28
+            widthClass == WidthClass.Expanded -> 22
+            widthClass == WidthClass.Medium -> 18
+            else -> 16
+        }
+
+    val hingeGapDp: Int
+        get() = if (isBook && hingeBoundsDp != null) {
+            (hingeBoundsDp.right - hingeBoundsDp.left).coerceAtLeast(16)
+        } else {
+            16
+        }
+
+    val bookLeadingPaneWeight: Float
+        get() {
+            val left = hingeBoundsDp?.left ?: return 0.44f
+            if (widthDp <= 0) return 0.44f
+            return (left.toFloat() / widthDp.toFloat()).coerceIn(0.35f, 0.55f)
+        }
+
+    val tabletopTopPaneHeightDp: Int
+        get() = (hingeBoundsDp?.top ?: (heightDp / 2))
+            .coerceIn(200, (heightDp - 220).coerceAtLeast(200))
+
     val queueGridColumns: Int
         get() = when (widthClass) {
             WidthClass.Compact -> if (isLandscape) 2 else 1
             WidthClass.Medium -> 2
             WidthClass.Expanded -> if (widthDp >= 1180) 3 else 2
         }
+
     val galleryColumns: Int
         get() = when (widthClass) {
             WidthClass.Compact -> if (isLandscape) 2 else 1
@@ -76,6 +141,7 @@ data class WindowState(
 }
 
 val LocalWindowState = compositionLocalOf { WindowState() }
+val LocalBottomChromePadding = compositionLocalOf { 0.dp }
 
 fun computeWindowState(
     widthDp: Int,

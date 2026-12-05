@@ -3,17 +3,26 @@ package com.kvdownload.app.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -23,38 +32,30 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.List
-import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SaveAlt
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -71,6 +72,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,15 +85,22 @@ import com.kvdownload.app.api.SavedPhoneFile
 import com.kvdownload.app.player.MediaKind
 import com.kvdownload.app.player.MediaPlayRequest
 import com.kvdownload.app.storage.PhoneDownloadManager
+import com.kvdownload.app.ui.adaptive.LocalBottomChromePadding
 import com.kvdownload.app.ui.adaptive.LocalWindowState
+import com.kvdownload.app.ui.components.AppleIconPillButton
+import com.kvdownload.app.ui.components.ApplePrimaryButton
+import com.kvdownload.app.ui.components.AppleScreenHeader
+import com.kvdownload.app.ui.components.AppleSearchField
+import com.kvdownload.app.ui.components.AppleSegmentedControl
+import com.kvdownload.app.ui.components.AppleTonalButton
 import com.kvdownload.app.ui.components.AstryxCard
 import com.kvdownload.app.ui.components.AstryxMediaThumbnail
 import com.kvdownload.app.ui.components.AstryxStatusBadge
 import com.kvdownload.app.ui.components.AstryxTone
 import com.kvdownload.app.ui.theme.LocalAstryxPalette
+import com.kvdownload.app.ui.theme.tabular
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MediaGalleryScreen(
     phoneDownloadManager: PhoneDownloadManager,
@@ -101,7 +110,10 @@ fun MediaGalleryScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val windowState = LocalWindowState.current
+    val bottomChromePadding = LocalBottomChromePadding.current
     val palette = LocalAstryxPalette.current
+    val hPad = windowState.contentHorizontalPaddingDp.dp
+
     val savedFiles by phoneDownloadManager.savedFiles.collectAsState()
     val phoneTransfers by phoneDownloadManager.transfers.collectAsState()
 
@@ -112,7 +124,8 @@ fun MediaGalleryScreen(
 
     var searchQuery by remember { mutableStateOf("") }
     var categoryFilter by remember { mutableStateOf("all") }
-    var selectedFolder by remember { mutableStateOf("") }
+    var selectedServerFolder by remember { mutableStateOf("") }
+    var selectedPhoneFolder by remember { mutableStateOf("") }
     var sortBy by remember { mutableStateOf("newest") }
     var showSortMenu by remember { mutableStateOf(false) }
     var groupByFolder by remember { mutableStateOf(true) }
@@ -141,14 +154,20 @@ fun MediaGalleryScreen(
         loadServerGallery()
     }
 
-    val filteredServerItems = remember(serverItems, categoryFilter, selectedFolder, searchQuery, sortBy) {
+    val phoneFolders = remember(savedFiles) {
+        savedFiles.groupBy { phoneDownloadManager.vaultFolderOf(it) }
+            .map { (name, items) -> name to items.size }
+            .sortedBy { it.first.lowercase() }
+    }
+
+    val filteredServerItems = remember(serverItems, categoryFilter, selectedServerFolder, searchQuery, sortBy) {
         val q = searchQuery.trim().lowercase()
         val list = serverItems.filter { item ->
             val matchCat = categoryFilter == "all" || item.type == categoryFilter
-            val matchFolder = selectedFolder.isBlank() ||
-                item.channel.equals(selectedFolder, ignoreCase = true) ||
-                item.group.equals(selectedFolder, ignoreCase = true) ||
-                item.path.contains("/$selectedFolder/", ignoreCase = true)
+            val matchFolder = selectedServerFolder.isBlank() ||
+                item.channel.equals(selectedServerFolder, ignoreCase = true) ||
+                item.group.equals(selectedServerFolder, ignoreCase = true) ||
+                item.path.contains("/$selectedServerFolder/", ignoreCase = true)
             val matchSearch = q.isBlank() ||
                 item.displayTitle().lowercase().contains(q) ||
                 (item.channel ?: "").lowercase().contains(q) ||
@@ -168,7 +187,7 @@ fun MediaGalleryScreen(
         }
     }
 
-    val filteredPhoneFiles = remember(savedFiles, categoryFilter, searchQuery, sortBy) {
+    val filteredPhoneFiles = remember(savedFiles, categoryFilter, selectedPhoneFolder, searchQuery, sortBy) {
         val q = searchQuery.trim().lowercase()
         val list = savedFiles.filter { f ->
             val matchCat = when (categoryFilter) {
@@ -176,12 +195,14 @@ fun MediaGalleryScreen(
                 "photo" -> f.category == "photo" || f.category == "image"
                 else -> f.category == categoryFilter
             }
+            val matchFolder = selectedPhoneFolder.isBlank() ||
+                phoneDownloadManager.vaultFolderOf(f).equals(selectedPhoneFolder, ignoreCase = true)
             val matchSearch = q.isBlank() ||
                 f.title.lowercase().contains(q) ||
                 f.fileName.lowercase().contains(q) ||
                 (f.channel ?: "").lowercase().contains(q) ||
                 f.relativePath.lowercase().contains(q)
-            matchCat && matchSearch
+            matchCat && matchFolder && matchSearch
         }
 
         when (sortBy) {
@@ -221,7 +242,7 @@ fun MediaGalleryScreen(
                 isLocalUri = saved != null,
                 onSaveToPhone = {
                     phoneDownloadManager.saveGalleryItemToPhone(item)
-                    onShowMessage("Saving to phone storage...")
+                    onShowMessage("Saving to Private Vault...")
                 },
                 onShare = saved?.let { savedFile ->
                     { shareVaultFiles(listOf(savedFile), savedFile.title) }
@@ -250,122 +271,174 @@ fun MediaGalleryScreen(
         )
     }
 
-    val showLeftFolderSidebar = windowState.isTwoPane && sourceTab == "server" && serverFolders.isNotEmpty()
+    val hasSidebarFolders = (sourceTab == "server" && serverFolders.isNotEmpty()) ||
+        (sourceTab == "phone" && phoneFolders.isNotEmpty())
+    val showLeftFolderSidebar = windowState.isTwoPane && hasSidebarFolders
 
     Row(modifier = Modifier.fillMaxSize()) {
         if (showLeftFolderSidebar) {
-            LazyColumn(
-                modifier = Modifier
-                    .width(230.dp)
+            val activeFolders: List<Pair<String, Int>> = if (sourceTab == "server") {
+                serverFolders.map { it.name to it.fileCount }
+            } else {
+                phoneFolders
+            }
+            val selectedName = if (sourceTab == "server") selectedServerFolder else selectedPhoneFolder
+            val totalCount = if (sourceTab == "server") serverItems.size else savedFiles.size
+
+            val sidebarMod = if (windowState.isBook) {
+                Modifier
+                    .weight(0.32f)
                     .fillMaxHeight()
-                    .background(palette.surface),
+            } else {
+                Modifier
+                    .fillMaxWidth(0.24f)
+                    .widthIn(min = 210.dp, max = 270.dp)
+                    .fillMaxHeight()
+            }
+
+            LazyColumn(
+                modifier = sidebarMod.background(palette.surface),
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 item {
                     Text(
-                        text = "Folders (${serverFolders.size})",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = palette.textPrimary,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                        text = if (sourceTab == "server") "NAS FOLDERS (${activeFolders.size})" else "VAULT FOLDERS (${activeFolders.size})",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = palette.textMuted,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 }
                 item {
                     FolderSidebarRow(
                         label = "All Media",
-                        count = serverItems.size,
-                        selected = selectedFolder.isBlank(),
-                        onClick = { selectedFolder = "" }
+                        count = totalCount,
+                        selected = selectedName.isBlank(),
+                        onClick = {
+                            if (sourceTab == "server") selectedServerFolder = "" else selectedPhoneFolder = ""
+                        }
                     )
                 }
-                items(serverFolders, key = { it.name }) { folder ->
+                items(activeFolders, key = { it.first }) { (folderName, count) ->
                     FolderSidebarRow(
-                        label = folder.name,
-                        count = folder.fileCount,
-                        selected = selectedFolder == folder.name,
+                        label = folderName,
+                        count = count,
+                        selected = selectedName == folderName,
                         onClick = {
-                            selectedFolder = if (selectedFolder == folder.name) "" else folder.name
+                            if (sourceTab == "server") {
+                                selectedServerFolder = if (selectedServerFolder == folderName) "" else folderName
+                            } else {
+                                selectedPhoneFolder = if (selectedPhoneFolder == folderName) "" else folderName
+                            }
                         }
                     )
                 }
             }
-            VerticalDivider(color = palette.borderSubtle)
+            if (windowState.isBook) {
+                Spacer(Modifier.width(windowState.hingeGapDp.dp))
+            } else {
+                VerticalDivider(thickness = 0.5.dp, color = palette.divider)
+            }
         }
 
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(windowState.galleryColumns.coerceAtLeast(1)),
+        BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxHeight(),
-            contentPadding = PaddingValues(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .fillMaxHeight()
         ) {
-            // Source Switcher & Filters
+            val adaptiveCols = (((maxWidth - hPad * 2 + 12.dp) / 292.dp).toInt()).coerceIn(1, 4)
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(adaptiveCols),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = hPad,
+                    end = hPad,
+                    top = 8.dp,
+                    bottom = bottomChromePadding
+                ),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        SegmentedButton(
-                            selected = sourceTab == "server",
-                            onClick = { sourceTab = "server" },
-                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                            icon = { Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                        ) { Text("Server (${serverItems.size})") }
-                        SegmentedButton(
-                            selected = sourceTab == "phone",
-                            onClick = { sourceTab = "phone" },
-                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                            icon = { Icon(Icons.Default.PhoneAndroid, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                        ) { Text("On Phone (${savedFiles.size})") }
-                    }
-
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(onClick = { searchQuery = "" }) {
-                                    Icon(Icons.Default.Close, contentDescription = "Clear")
-                                }
-                            }
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    AppleScreenHeader(
+                        title = "Library",
+                        subtitle = if (sourceTab == "server") {
+                            "${filteredServerItems.size} of ${serverItems.size} server items"
+                        } else {
+                            "${filteredPhoneFiles.size} private items on device"
                         },
-                        placeholder = { Text("Search title, channel, or folder...") }
+                        trailing = {
+                            if (sourceTab == "server") {
+                                AppleIconPillButton(
+                                    icon = Icons.AutoMirrored.Filled.DriveFileMove,
+                                    contentDescription = "Auto-organize server folders",
+                                    onClick = {
+                                        scope.launch {
+                                            try {
+                                                val res = RetrofitClient.getApi().organizeLibrary()
+                                                onShowMessage("Organized (${res.movedFiles} files moved)")
+                                                loadServerGallery()
+                                            } catch (e: Exception) {
+                                                onShowMessage(e.message ?: "Organize failed")
+                                            }
+                                        }
+                                    }
+                                )
+                                AppleIconPillButton(
+                                    icon = Icons.Default.Refresh,
+                                    contentDescription = "Refresh library",
+                                    onClick = { loadServerGallery() }
+                                )
+                            } else if (savedFiles.isNotEmpty()) {
+                                AppleIconPillButton(
+                                    icon = Icons.Default.DeleteOutline,
+                                    contentDescription = "Delete all private files",
+                                    tint = palette.error,
+                                    onClick = { pendingDeleteAllPhone = true }
+                                )
+                            }
+                        }
+                    )
+
+                    AppleSegmentedControl(
+                        items = listOf(
+                            "Server (${serverItems.size})",
+                            "Vault (${savedFiles.size})"
+                        ),
+                        selectedIndex = if (sourceTab == "server") 0 else 1,
+                        onSelect = { idx -> sourceTab = if (idx == 0) "server" else "phone" },
+                        modifier = if (windowState.isTwoPane) {
+                            Modifier.widthIn(max = 420.dp).fillMaxWidth()
+                        } else {
+                            Modifier.fillMaxWidth()
+                        }
                     )
 
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(
-                            "all" to "All",
-                            "video" to "Videos",
-                            "audio" to "Audio",
-                            "photo" to "Photos"
-                        ).forEach { (key, label) ->
-                            FilterChip(
-                                selected = categoryFilter == key,
-                                onClick = { categoryFilter = key },
-                                label = { Text(label) }
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        AppleSearchField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = "Search title, channel or folder...",
+                            modifier = Modifier.weight(1f)
+                        )
+
+                        AppleIconPillButton(
+                            icon = if (groupByFolder) Icons.Default.Layers else Icons.AutoMirrored.Filled.List,
+                            contentDescription = if (groupByFolder) "Grouped by folder" else "Flat list",
+                            active = groupByFolder,
+                            onClick = { groupByFolder = !groupByFolder }
+                        )
+
                         Box {
-                            AssistChip(
-                                onClick = { showSortMenu = true },
-                                label = { Text("Sort: ${sortLabel(sortBy)}") }
+                            AppleIconPillButton(
+                                icon = Icons.Default.Tune,
+                                contentDescription = "Sort options",
+                                onClick = { showSortMenu = true }
                             )
                             DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
                                 listOf(
@@ -378,7 +451,11 @@ fun MediaGalleryScreen(
                                     "channel_asc"
                                 ).forEach { mode ->
                                     DropdownMenuItem(
-                                        text = { Text(sortLabel(mode)) },
+                                        text = {
+                                            Text(
+                                                sortLabel(mode) + if (sortBy == mode) " (Active)" else ""
+                                            )
+                                        },
                                         onClick = {
                                             sortBy = mode
                                             showSortMenu = false
@@ -387,81 +464,81 @@ fun MediaGalleryScreen(
                                 }
                             }
                         }
+                    }
 
-                        FilterChip(
-                            selected = groupByFolder,
-                            onClick = { groupByFolder = !groupByFolder },
-                            leadingIcon = {
-                                Icon(
-                                    if (groupByFolder) Icons.Default.Layers else Icons.Default.List,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            },
-                            label = { Text(if (groupByFolder) "By Folder" else "Flat") }
-                        )
-
-                        if (sourceTab == "phone" && savedFiles.isNotEmpty()) {
-                            AssistChip(
-                                onClick = { pendingDeleteAllPhone = true },
-                                leadingIcon = { Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = palette.error, modifier = Modifier.size(16.dp)) },
-                                label = { Text("Delete All", color = palette.error) }
+                    // Category Segmented / Filter Pills
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf(
+                            "all" to "All",
+                            "video" to "Videos",
+                            "audio" to "Audio",
+                            "photo" to "Photos"
+                        ).forEach { (key, label) ->
+                            val selected = categoryFilter == key
+                            AppleTonalButton(
+                                text = label,
+                                accentTinted = selected,
+                                onClick = { categoryFilter = key }
                             )
                         }
 
-                        if (sourceTab == "server") {
-                            AssistChip(
+                        if (sourceTab == "server" && selectedServerFolder.isNotBlank()) {
+                            AppleTonalButton(
+                                text = "Save ZIP",
+                                icon = Icons.Default.FolderZip,
+                                accentTinted = true,
                                 onClick = {
-                                    scope.launch {
-                                        try {
-                                            val res = RetrofitClient.getApi().organizeLibrary()
-                                            onShowMessage("Organized (${res.movedFiles} files moved, ${res.organizeMode})")
-                                            loadServerGallery()
-                                        } catch (e: Exception) {
-                                            onShowMessage(e.message ?: "Organize failed")
-                                        }
-                                    }
-                                },
-                                leadingIcon = { Icon(Icons.Default.DriveFileMove, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                                label = { Text("Auto-Organize") }
+                                    phoneDownloadManager.saveZipArchiveToPhone(
+                                        zipUrl = RetrofitClient.folderZipUrl(selectedServerFolder),
+                                        archiveLabel = selectedServerFolder,
+                                        channelOrGroup = selectedServerFolder
+                                    )
+                                    onShowMessage("Saving ZIP for \"$selectedServerFolder\" to Downloads/KV Download")
+                                }
                             )
-
-                            if (selectedFolder.isNotBlank()) {
-                                AssistChip(
-                                    onClick = {
-                                        phoneDownloadManager.saveZipArchiveToPhone(
-                                            zipUrl = RetrofitClient.folderZipUrl(selectedFolder),
-                                            archiveLabel = selectedFolder,
-                                            channelOrGroup = selectedFolder
-                                        )
-                                        onShowMessage("Saving ZIP for \"$selectedFolder\" to Downloads/KV Download")
-                                    },
-                                    leadingIcon = { Icon(Icons.Default.FolderZip, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                                    label = { Text("Save Folder ZIP") }
-                                )
-                            }
                         }
                     }
 
-                    if (!showLeftFolderSidebar && sourceTab == "server" && serverFolders.isNotEmpty()) {
+                    // Horizontal Folder Filter Bar on Compact Phones (for both Server & Vault!)
+                    if (!showLeftFolderSidebar && hasSidebarFolders) {
+                        val folderChoices = if (sourceTab == "server") {
+                            serverFolders.map { it.name to it.fileCount }
+                        } else {
+                            phoneFolders
+                        }
+                        val activeFolder = if (sourceTab == "server") selectedServerFolder else selectedPhoneFolder
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            FilterChip(
-                                selected = selectedFolder.isBlank(),
-                                onClick = { selectedFolder = "" },
-                                label = { Text("All Folders") }
+                            AppleTonalButton(
+                                text = "All Folders",
+                                accentTinted = activeFolder.isBlank(),
+                                onClick = {
+                                    if (sourceTab == "server") selectedServerFolder = "" else selectedPhoneFolder = ""
+                                }
                             )
-                            serverFolders.forEach { folder ->
-                                FilterChip(
-                                    selected = selectedFolder == folder.name,
+                            folderChoices.forEach { (fname, fcount) ->
+                                AppleTonalButton(
+                                    text = "$fname ($fcount)",
+                                    icon = Icons.Default.Folder,
+                                    accentTinted = activeFolder == fname,
                                     onClick = {
-                                        selectedFolder = if (selectedFolder == folder.name) "" else folder.name
-                                    },
-                                    label = { Text("${folder.name} (${folder.fileCount})") }
+                                        if (sourceTab == "server") {
+                                            selectedServerFolder = if (selectedServerFolder == fname) "" else fname
+                                        } else {
+                                            selectedPhoneFolder = if (selectedPhoneFolder == fname) "" else fname
+                                        }
+                                    }
                                 )
                             }
                         }
@@ -475,7 +552,7 @@ fun MediaGalleryScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(32.dp),
+                                .padding(36.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             CircularProgressIndicator(color = palette.accent)
@@ -483,9 +560,9 @@ fun MediaGalleryScreen(
                     }
                 } else if (filteredServerItems.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
-                        EmptyGalleryCard("No server media found", "Completed server downloads appear here.")
+                        EmptyGalleryCard("No Server Media", "Completed server downloads appear here.")
                     }
-                } else if (groupByFolder && selectedFolder.isBlank()) {
+                } else if (groupByFolder && selectedServerFolder.isBlank()) {
                     val sections = filteredServerItems.groupBy { it.channel ?: it.group ?: "General" }
                         .toSortedMap(String.CASE_INSENSITIVE_ORDER)
                     sections.forEach { (folderTitle, sectionItems) ->
@@ -513,7 +590,7 @@ fun MediaGalleryScreen(
                                 onPlay = { playServerItem(item) },
                                 onSaveToPhone = {
                                     phoneDownloadManager.saveGalleryItemToPhone(item)
-                                    onShowMessage("Saving \"${item.displayTitle()}\" to Private App Vault")
+                                    onShowMessage("Saving \"${item.displayTitle()}\" to Private Vault")
                                 },
                                 onOpenSaved = { saved -> playPhoneFile(saved) },
                                 onShareSaved = { saved -> shareVaultFiles(listOf(saved), saved.title) },
@@ -530,7 +607,7 @@ fun MediaGalleryScreen(
                             onPlay = { playServerItem(item) },
                             onSaveToPhone = {
                                 phoneDownloadManager.saveGalleryItemToPhone(item)
-                                onShowMessage("Saving \"${item.displayTitle()}\" to Private App Vault")
+                                onShowMessage("Saving \"${item.displayTitle()}\" to Private Vault")
                             },
                             onOpenSaved = { saved -> playPhoneFile(saved) },
                             onShareSaved = { saved -> shareVaultFiles(listOf(saved), saved.title) },
@@ -539,7 +616,6 @@ fun MediaGalleryScreen(
                     }
                 }
             } else {
-                // Active transfers banner on Phone tab so M3U8 segment downloads are visible right here
                 val activePhone = phoneTransfers.values.filter { !it.isCompleted && it.error == null }
                 if (activePhone.isNotEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
@@ -560,37 +636,75 @@ fun MediaGalleryScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(tr.title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    Text(
+                                        text = tr.title,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
                                     IconButton(
                                         onClick = { phoneDownloadManager.cancelTransfer(tr.key) },
-                                        modifier = Modifier.size(24.dp)
+                                        modifier = Modifier.sizeIn(minWidth = 44.dp, minHeight = 44.dp)
                                     ) {
-                                        Icon(Icons.Default.Close, contentDescription = "Cancel", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
+                                        Icon(
+                                            Icons.Default.Close,
+                                            contentDescription = "Cancel",
+                                            tint = palette.textSecondary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
                                     }
                                 }
-                                LinearProgressIndicator(progress = { tr.progress }, modifier = Modifier.fillMaxWidth(), color = palette.success)
-                                Text(tr.statusText ?: "${(tr.progress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall, color = palette.success)
+                                LinearProgressIndicator(
+                                    progress = { tr.progress },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(5.dp)
+                                        .clip(RoundedCornerShape(999.dp)),
+                                    color = palette.success,
+                                    trackColor = palette.muted,
+                                    strokeCap = StrokeCap.Round
+                                )
+                                Text(
+                                    text = tr.statusText ?: "${(tr.progress * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelSmall.tabular(),
+                                    color = palette.success
+                                )
                             }
                         }
                     }
                 }
 
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text(
-                        text = "Private vault: ${phoneDownloadManager.vaultLocationHint()}\nAndroid hides this app-only folder from file managers and other apps — browse, play, share and delete it here.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.textSecondary
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = palette.muted.copy(alpha = 0.65f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(Icons.Default.Lock, contentDescription = null, tint = palette.success, modifier = Modifier.size(18.dp))
+                            Text(
+                                text = "App-only Private Vault (${phoneDownloadManager.vaultLocationHint()}) — hidden from system Gallery and other apps; browse, play, share and delete here.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.textSecondary
+                            )
+                        }
+                    }
                 }
 
                 if (filteredPhoneFiles.isEmpty()) {
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         EmptyGalleryCard(
-                            "No private files on this phone yet",
-                            "Tap 'To Phone' or pick Phone (Private Vault) in the Browser — files are stored strictly inside KV Download and hidden from Gallery and other apps."
+                            "No Private Files Yet",
+                            "Tap 'To Phone' or select Private Vault in the Browser to store encrypted/app-only media here."
                         )
                     }
-                } else if (groupByFolder) {
+                } else if (groupByFolder && selectedPhoneFolder.isBlank()) {
                     val sections = filteredPhoneFiles.groupBy { phoneDownloadManager.vaultFolderOf(it) }
                         .toSortedMap(String.CASE_INSENSITIVE_ORDER)
                     sections.forEach { (folderTitle, sectionFiles) ->
@@ -623,6 +737,7 @@ fun MediaGalleryScreen(
                     }
                 }
             }
+        }
         }
     }
 
@@ -657,7 +772,7 @@ fun MediaGalleryScreen(
     pendingDeletePhone?.let { file ->
         AlertDialog(
             onDismissRequest = { pendingDeletePhone = null },
-            title = { Text("Remove from Phone Storage?") },
+            title = { Text("Remove from Private Vault?") },
             text = { Text("Delete \"${file.fileName}\" at ${file.relativePath}?") },
             confirmButton = {
                 TextButton(
@@ -665,7 +780,7 @@ fun MediaGalleryScreen(
                         val target = file
                         pendingDeletePhone = null
                         phoneDownloadManager.deleteSavedPhoneFile(target)
-                        onShowMessage("Deleted file from phone storage")
+                        onShowMessage("Deleted file from Private Vault")
                     }
                 ) { Text("Delete", color = palette.error) }
             },
@@ -674,11 +789,12 @@ fun MediaGalleryScreen(
             }
         )
     }
+
     pendingDeleteFolder?.let { (folderName, files) ->
         AlertDialog(
             onDismissRequest = { pendingDeleteFolder = null },
             title = { Text("Delete folder \"$folderName\"?") },
-            text = { Text("Permanently delete ${files.size} file(s) in this folder from the private vault? This cannot be undone.") },
+            text = { Text("Permanently delete ${files.size} file(s) in this folder from the Private Vault?") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -698,7 +814,7 @@ fun MediaGalleryScreen(
         AlertDialog(
             onDismissRequest = { pendingDeleteAllPhone = false },
             title = { Text("Delete all private files?") },
-            text = { Text("Permanently delete all ${savedFiles.size} file(s) stored in KV Download's private vault on this phone? Server copies are not affected.") },
+            text = { Text("Permanently delete all ${savedFiles.size} file(s) stored in KV Download's Private Vault? Server copies are not affected.") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -724,15 +840,25 @@ private fun FolderSidebarRow(
     onClick: () -> Unit
 ) {
     val palette = LocalAstryxPalette.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .hoverable(interactionSource)
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(10.dp),
-        color = if (selected) palette.accentContainer else Color.Transparent
+        color = when {
+            selected -> palette.accentContainer
+            isHovered -> palette.surfacePressed
+            else -> Color.Transparent
+        }
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -745,12 +871,13 @@ private fun FolderSidebarRow(
                     imageVector = Icons.Default.Folder,
                     contentDescription = null,
                     tint = if (selected) palette.accentText else palette.textSecondary,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(18.dp)
                 )
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+                    ),
                     color = if (selected) palette.accentText else palette.textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -758,7 +885,7 @@ private fun FolderSidebarRow(
             }
             Text(
                 text = "$count",
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.tabular(),
                 color = if (selected) palette.accentText else palette.textSecondary
             )
         }
@@ -774,7 +901,7 @@ private fun FolderSectionHeader(
     onDeleteFolder: (() -> Unit)? = null
 ) {
     val palette = LocalAstryxPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 4.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -782,12 +909,19 @@ private fun FolderSectionHeader(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                Icon(Icons.Default.Folder, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
-                Text(title, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                Text("($count)", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                Icon(Icons.Default.Folder, contentDescription = null, tint = palette.accentText, modifier = Modifier.size(18.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = palette.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                Text("($count)", style = MaterialTheme.typography.bodySmall.tabular(), color = palette.textSecondary)
             }
             if (onSaveZip != null) {
                 TextButton(onClick = onSaveZip) {
@@ -804,11 +938,11 @@ private fun FolderSectionHeader(
             if (onDeleteFolder != null) {
                 TextButton(onClick = onDeleteFolder) {
                     Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = palette.error, modifier = Modifier.size(16.dp))
-                    Text("Delete folder", color = palette.error, modifier = Modifier.padding(start = 4.dp))
+                    Text("Delete", color = palette.error, modifier = Modifier.padding(start = 4.dp))
                 }
             }
         }
-        HorizontalDivider(color = palette.borderSubtle)
+        HorizontalDivider(thickness = 0.5.dp, color = palette.divider)
     }
 }
 
@@ -826,7 +960,7 @@ private fun ServerGalleryItemCard(
     val palette = LocalAstryxPalette.current
     val isPhoto = item.type == "photo" || item.type == "image"
 
-    AstryxCard(contentPadding = PaddingValues(10.dp)) {
+    AstryxCard(contentPadding = PaddingValues(12.dp)) {
         AstryxMediaThumbnail(
             imageUrl = RetrofitClient.galleryThumbnailUrl(item),
             mediaType = item.type,
@@ -856,56 +990,60 @@ private fun ServerGalleryItemCard(
         }
 
         if (transfer != null && !transfer.isCompleted && transfer.error == null) {
-            LinearProgressIndicator(progress = { transfer.progress }, modifier = Modifier.fillMaxWidth(), color = palette.success)
+            LinearProgressIndicator(
+                progress = { transfer.progress },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(999.dp)),
+                color = palette.success,
+                trackColor = palette.muted,
+                strokeCap = StrokeCap.Round
+            )
         }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Button(
-                    onClick = onPlay,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isPhoto) Icons.Default.Image else Icons.Default.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Text(if (isPhoto) "View" else "Play", modifier = Modifier.padding(start = 4.dp))
-                }
-
-                if (savedOnPhone != null) {
-                    OutlinedButton(
-                        onClick = { onOpenSaved(savedOnPhone) },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(15.dp), tint = palette.success)
-                        Text("On Phone", modifier = Modifier.padding(start = 4.dp))
-                    }
-                } else {
-                    OutlinedButton(
-                        onClick = onSaveToPhone,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Icon(Icons.Default.SaveAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text("To Phone", modifier = Modifier.padding(start = 4.dp))
-                    }
-                }
+            ApplePrimaryButton(
+                text = if (isPhoto) "View" else "Play",
+                icon = if (isPhoto) Icons.Default.Image else Icons.Default.PlayArrow,
+                compact = true,
+                onClick = onPlay,
+                modifier = Modifier.weight(1f)
+            )
+            if (savedOnPhone != null) {
+                AppleTonalButton(
+                    text = "Saved",
+                    icon = Icons.Default.CheckCircle,
+                    accentTinted = true,
+                    compact = true,
+                    onClick = { onOpenSaved(savedOnPhone) },
+                    modifier = Modifier.weight(1f)
+                )
+                AppleIconPillButton(
+                    icon = Icons.Default.Share,
+                    contentDescription = "Share saved file",
+                    tint = palette.accentText,
+                    onClick = { onShareSaved(savedOnPhone) }
+                )
+            } else {
+                AppleTonalButton(
+                    text = "To Phone",
+                    icon = Icons.Default.SaveAlt,
+                    compact = true,
+                    onClick = onSaveToPhone,
+                    modifier = Modifier.weight(1f)
+                )
             }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (savedOnPhone != null) {
-                    IconButton(onClick = { onShareSaved(savedOnPhone) }) {
-                        Icon(Icons.Default.Share, contentDescription = "Share", tint = palette.accentText)
-                    }
-                }
-                IconButton(onClick = onDelete) {
-                    Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = palette.error)
-                }
-            }
+            AppleIconPillButton(
+                icon = Icons.Default.DeleteOutline,
+                contentDescription = "Delete from server",
+                tint = palette.error,
+                onClick = onDelete
+            )
         }
     }
 }
@@ -921,7 +1059,7 @@ private fun PhoneSavedItemCard(
     val isPhoto = file.category == "photo" || file.category == "image" || file.mimeType.startsWith("image/")
     val isPlayable = file.category == "video" || file.category == "audio" || isPhoto
 
-    AstryxCard(contentPadding = PaddingValues(10.dp)) {
+    AstryxCard(contentPadding = PaddingValues(12.dp)) {
         if (isPlayable) {
             AstryxMediaThumbnail(
                 imageUrl = file.thumbnailUri ?: if (isPhoto) file.contentUri else null,
@@ -944,10 +1082,10 @@ private fun PhoneSavedItemCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            AstryxStatusBadge("PRIVATE", AstryxTone.Accent)
+            AstryxStatusBadge("PRIVATE", AstryxTone.Success, showDot = true)
             Text(
                 text = "${file.relativePath} · ${PhoneDownloadManager.formatFileSize(file.sizeBytes)}",
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.tabular(),
                 color = palette.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -957,36 +1095,36 @@ private fun PhoneSavedItemCard(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (isPlayable) {
-                    Button(
-                        onClick = onPlay,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
-                    ) {
-                        Icon(
-                            imageVector = if (isPhoto) Icons.Default.Image else Icons.Default.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(if (isPhoto) "View" else "Play In-App", modifier = Modifier.padding(start = 4.dp))
-                    }
-                } else {
+            if (isPlayable) {
+                ApplePrimaryButton(
+                    text = if (isPhoto) "View" else "Play",
+                    icon = if (isPhoto) Icons.Default.Image else Icons.Default.PlayArrow,
+                    compact = true,
+                    onClick = onPlay,
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
+                Box(modifier = Modifier.weight(1f)) {
                     AstryxStatusBadge("APP VAULT ONLY", AstryxTone.Neutral)
                 }
-                OutlinedButton(
-                    onClick = onShare,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                ) {
-                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Text("Share", modifier = Modifier.padding(start = 4.dp))
-                }
             }
-            IconButton(onClick = onDelete) {
-                Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = palette.error)
-            }
+            AppleTonalButton(
+                text = "Share",
+                icon = Icons.Default.Share,
+                accentTinted = true,
+                compact = true,
+                onClick = onShare,
+                modifier = Modifier.weight(1f)
+            )
+            AppleIconPillButton(
+                icon = Icons.Default.DeleteOutline,
+                contentDescription = "Delete private file",
+                tint = palette.error,
+                onClick = onDelete
+            )
         }
     }
 }
@@ -994,9 +1132,29 @@ private fun PhoneSavedItemCard(
 @Composable
 private fun EmptyGalleryCard(title: String, body: String) {
     val palette = LocalAstryxPalette.current
-    AstryxCard(contentPadding = PaddingValues(20.dp)) {
-        Text(title, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
-        Text(body, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+    AstryxCard(contentPadding = PaddingValues(24.dp)) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.accentContainer),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Folder,
+                    contentDescription = null,
+                    modifier = Modifier.size(24.dp),
+                    tint = palette.accentText
+                )
+            }
+            Text(title, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+            Text(body, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+        }
     }
 }
 
