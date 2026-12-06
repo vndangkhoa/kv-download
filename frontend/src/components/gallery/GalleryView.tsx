@@ -8,6 +8,7 @@ import {
   MediaType,
   ViewMode,
 } from '@/types';
+import { FoldPosture } from '@/hooks/useAdaptiveLayout';
 import { GalleryCard } from './GalleryCard';
 import {
   deleteMultipleGalleryFiles,
@@ -16,16 +17,15 @@ import {
   organizeGalleryLibrary,
 } from '@/lib/api';
 import { detectPlatform, formatBytes, cn } from '@/lib/utils';
-import { Card } from '@astryxdesign/core/Card';
-import { Button } from '@astryxdesign/core/Button';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { Selector } from '@astryxdesign/core/Selector';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { TabList, Tab } from '@astryxdesign/core/TabList';
-import { Badge } from '@astryxdesign/core/Badge';
-import { Banner } from '@astryxdesign/core/Banner';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
-import { AlertDialog } from '@astryxdesign/core/AlertDialog';
+import {
+  AppleAlertDialog,
+  AppleBadge,
+  AppleBanner,
+  AppleButton,
+  AppleSearchField,
+  AppleSegmentedControl,
+  AppleSelect,
+} from '@/components/ui/ApplePrimitives';
 import {
   Film,
   Folder,
@@ -39,13 +39,12 @@ import {
   Loader2,
   Music,
   Rows3,
-  Search,
   Trash2,
 } from 'lucide-react';
 
 type GroupViewMode = 'flat' | 'folder' | 'platform';
 
-const SORT_OPTIONS = [
+const SORT_OPTIONS: { label: string; value: GallerySortMode }[] = [
   { label: 'Newest First', value: 'newest' },
   { label: 'Oldest First', value: 'oldest' },
   { label: 'Largest Size', value: 'size_desc' },
@@ -55,7 +54,7 @@ const SORT_OPTIONS = [
   { label: 'Channel / Folder', value: 'channel_asc' },
 ];
 
-export function GalleryView() {
+export function GalleryView({ foldPosture = 'flat' }: { foldPosture?: FoldPosture }) {
   const [items, setItems] = useState<GalleryItem[]>([]);
   const [folders, setFolders] = useState<GalleryFolder[]>([]);
   const [totalSize, setTotalSize] = useState('');
@@ -101,8 +100,8 @@ export function GalleryView() {
         `Organized library using "${res.organizeMode || 'configured'}" layout (${res.movedFiles ?? 0} files relocated, ${res.totalItems ?? items.length} indexed).`
       );
       await loadGallery();
-    } catch (err: any) {
-      setOrganizeMessage(err?.message || 'Failed to auto-organize library');
+    } catch (err: unknown) {
+      setOrganizeMessage(err instanceof Error ? err.message : 'Failed to auto-organize library');
     } finally {
       setIsOrganizing(false);
     }
@@ -139,7 +138,12 @@ export function GalleryView() {
         const grp = (item.group || '').toLowerCase();
         const pth = (item.path || '').toLowerCase();
         const fLower = selectedFolder.toLowerCase();
-        if (ch !== fLower && grp !== fLower && !pth.includes(`/${fLower}/`) && !pth.startsWith(`${fLower}/`)) {
+        if (
+          ch !== fLower &&
+          grp !== fLower &&
+          !pth.includes(`/${fLower}/`) &&
+          !pth.startsWith(`${fLower}/`)
+        ) {
           return false;
         }
       }
@@ -201,228 +205,215 @@ export function GalleryView() {
       .sort((a, b) => a.title.localeCompare(b.title));
   }, [filteredItems, groupMode, selectedFolder]);
 
+  // Even-column grids on unfolded foldables so cards divide cleanly around the center hinge
+  const gridClass =
+    viewMode === 'list'
+      ? 'flex flex-col gap-2'
+      : foldPosture === 'book'
+        ? 'grid grid-cols-2 gap-3.5'
+        : viewMode === 'compact'
+          ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3'
+          : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4';
+
   return (
     <div className="max-w-7xl mx-auto space-y-4">
-      {/* Top Toolbar: Search, Category, Organize, Folder ZIP */}
-      <Card padding={3} elevation="low">
-        <div className="space-y-3">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-            <div className="flex-1 max-w-md">
-              <TextInput
-                label="Search library"
-                isLabelHidden
-                size="sm"
-                width="100%"
-                startIcon={Search}
-                value={searchQuery}
-                onChange={(val) => setSearchQuery(val)}
-                hasClear
-                placeholder="Search title, channel, folder, or platform..."
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {selectedFolder && (
-                <a
-                  href={getFolderZipUrl(selectedFolder)}
-                  download
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border border-[var(--color-border)] bg-[var(--color-background-muted)] text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)]"
-                >
-                  <FolderArchive className="w-3.5 h-3.5 text-[var(--color-icon-accent)]" />
-                  Download Folder ZIP
-                </a>
-              )}
-
-              <Button
-                label="Auto-Organize"
-                size="sm"
-                variant="secondary"
-                isLoading={isOrganizing}
-                icon={<FolderSync className="w-3.5 h-3.5" />}
-                onClick={handleAutoOrganize}
-              />
-
-              <Selector
-                label="Sort gallery"
-                isLabelHidden
-                size="sm"
-                variant="secondary"
-                value={sortBy}
-                onChange={(val) => setSortBy(val as GallerySortMode)}
-                options={SORT_OPTIONS}
-              />
-            </div>
+      {/* Library Controls Card */}
+      <section className="rounded-[22px] border border-[var(--separator)] bg-[var(--surface-card)] shadow-[var(--shadow-card)] p-3.5 sm:p-4 space-y-3">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+          <div className="flex-1 max-w-md">
+            <AppleSearchField
+              ariaLabel="Search library"
+              value={searchQuery}
+              onChange={setSearchQuery}
+              placeholder="Search title, channel, folder, or platform..."
+            />
           </div>
 
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 pt-2 border-t border-[var(--color-border)]">
-            <div className="overflow-x-auto scrollbar-none">
-              <TabList
-                value={activeCategory}
-                onChange={(val) => setActiveCategory(val as 'all' | MediaType)}
-                size="sm"
+          <div className="flex flex-wrap items-center gap-2">
+            {selectedFolder && (
+              <a
+                href={getFolderZipUrl(selectedFolder)}
+                download
+                className="apple-focus inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[34px] px-3 rounded-[10px] text-[13px] font-semibold border border-[var(--separator)] bg-[var(--surface-secondary)] text-[var(--label-primary)] hover:bg-[var(--surface-pressed)] transition-colors"
               >
-                <Tab value="all" label="All Media" />
-                <Tab value="video" label="Videos" icon={<Film className="w-3.5 h-3.5" />} />
-                <Tab value="audio" label="Audio" icon={<Music className="w-3.5 h-3.5" />} />
-                <Tab
-                  value="photo"
-                  label="Photos"
-                  icon={<ImageIcon className="w-3.5 h-3.5" />}
-                />
-              </TabList>
-            </div>
+                <FolderArchive className="w-3.5 h-3.5 text-[var(--accent-text)]" />
+                Folder ZIP
+              </a>
+            )}
 
-            <div className="flex flex-wrap items-center gap-2">
-              <SegmentedControl
-                label="Library grouping"
-                size="sm"
-                value={groupMode}
-                onChange={(val) => setGroupMode(val as GroupViewMode)}
-              >
-                <SegmentedControlItem
-                  value="folder"
-                  label="By Folder"
-                  icon={<FolderKanban className="w-3.5 h-3.5" />}
-                />
-                <SegmentedControlItem
-                  value="platform"
-                  label="Platform"
-                  icon={<Layers className="w-3.5 h-3.5" />}
-                />
-                <SegmentedControlItem value="flat" label="Flat" />
-              </SegmentedControl>
+            <AppleButton
+              label="Auto-Organize"
+              size="sm"
+              variant="secondary"
+              isLoading={isOrganizing}
+              icon={<FolderSync className="w-3.5 h-3.5" />}
+              onClick={handleAutoOrganize}
+            />
 
-              <SegmentedControl
-                label="Gallery card size"
-                size="sm"
-                value={viewMode}
-                onChange={(val) => setViewMode(val as ViewMode)}
-              >
-                <SegmentedControlItem
-                  value="standard"
-                  label="Standard"
-                  isLabelHidden
-                  icon={<LayoutGrid className="w-3.5 h-3.5" />}
-                />
-                <SegmentedControlItem
-                  value="compact"
-                  label="Compact"
-                  isLabelHidden
-                  icon={<Rows3 className="w-3.5 h-3.5" />}
-                />
-                <SegmentedControlItem
-                  value="list"
-                  label="List"
-                  isLabelHidden
-                  icon={<List className="w-3.5 h-3.5" />}
-                />
-              </SegmentedControl>
-            </div>
+            <AppleSelect
+              ariaLabel="Sort gallery"
+              value={sortBy}
+              onChange={(val) => setSortBy(val)}
+              options={SORT_OPTIONS}
+            />
           </div>
-
-          {/* Horizontal Folder Filter Strip */}
-          {folders.length > 0 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pt-1">
-              <button
-                type="button"
-                onClick={() => setSelectedFolder('')}
-                className={cn(
-                  'shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors',
-                  !selectedFolder
-                    ? 'bg-[var(--color-accent)] border-[var(--color-accent)] text-[var(--color-on-accent)]'
-                    : 'bg-[var(--color-background-surface)] border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
-                )}
-              >
-                All ({items.length})
-                {totalSize ? ` · ${totalSize}` : ''}
-              </button>
-
-              {folders.map((folder) => {
-                const isActive = selectedFolder === folder.name;
-                return (
-                  <button
-                    key={folder.name}
-                    type="button"
-                    onClick={() => setSelectedFolder(isActive ? '' : folder.name)}
-                    className={cn(
-                      'shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border transition-colors',
-                      isActive
-                        ? 'bg-[var(--color-accent)] border-[var(--color-accent)] text-[var(--color-on-accent)]'
-                        : 'bg-[var(--color-background-surface)] border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
-                    )}
-                  >
-                    <Folder className="w-3 h-3" />
-                    <span>{folder.name}</span>
-                    <span className="font-mono tabular-nums opacity-80">
-                      ({folder.fileCount})
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
         </div>
-      </Card>
+
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 pt-2.5 border-t border-[var(--separator)]">
+          <div className="overflow-x-auto scrollbar-none pb-0.5">
+            <AppleSegmentedControl
+              ariaLabel="Media type filter"
+              size="sm"
+              value={activeCategory}
+              onChange={(val) => setActiveCategory(val)}
+              options={[
+                { value: 'all', label: 'All' },
+                { value: 'video', label: 'Videos', icon: <Film className="w-3.5 h-3.5" /> },
+                { value: 'audio', label: 'Audio', icon: <Music className="w-3.5 h-3.5" /> },
+                { value: 'photo', label: 'Photos', icon: <ImageIcon className="w-3.5 h-3.5" /> },
+              ]}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <AppleSegmentedControl
+              ariaLabel="Library grouping"
+              size="sm"
+              value={groupMode}
+              onChange={(val) => setGroupMode(val)}
+              options={[
+                { value: 'folder', label: 'Folder', icon: <FolderKanban className="w-3.5 h-3.5" /> },
+                { value: 'platform', label: 'Platform', icon: <Layers className="w-3.5 h-3.5" /> },
+                { value: 'flat', label: 'Flat' },
+              ]}
+            />
+
+            <AppleSegmentedControl
+              ariaLabel="Gallery card size"
+              size="sm"
+              value={viewMode}
+              onChange={(val) => setViewMode(val)}
+              options={[
+                {
+                  value: 'standard',
+                  label: 'Grid',
+                  hideLabelOnMobile: true,
+                  icon: <LayoutGrid className="w-3.5 h-3.5" />,
+                },
+                {
+                  value: 'compact',
+                  label: 'Compact',
+                  hideLabelOnMobile: true,
+                  icon: <Rows3 className="w-3.5 h-3.5" />,
+                },
+                {
+                  value: 'list',
+                  label: 'List',
+                  hideLabelOnMobile: true,
+                  icon: <List className="w-3.5 h-3.5" />,
+                },
+              ]}
+            />
+          </div>
+        </div>
+
+        {/* Folder Filter Pills */}
+        {folders.length > 0 && (
+          <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pt-1">
+            <button
+              type="button"
+              onClick={() => setSelectedFolder('')}
+              className={cn(
+                'apple-focus shrink-0 inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1 rounded-full text-[12px] font-semibold border transition-colors cursor-pointer tabular-nums',
+                !selectedFolder
+                  ? 'bg-[var(--accent)] border-transparent text-[var(--on-accent)]'
+                  : 'bg-[var(--surface-secondary)] border-[var(--separator)] text-[var(--label-secondary)] hover:text-[var(--label-primary)]'
+              )}
+            >
+              All ({items.length})
+              {totalSize ? ` · ${totalSize}` : ''}
+            </button>
+
+            {folders.map((folder) => {
+              const isActive = selectedFolder === folder.name;
+              return (
+                <button
+                  key={folder.name}
+                  type="button"
+                  onClick={() => setSelectedFolder(isActive ? '' : folder.name)}
+                  className={cn(
+                    'apple-focus shrink-0 inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1 rounded-full text-[12px] font-semibold border transition-colors cursor-pointer',
+                    isActive
+                      ? 'bg-[var(--accent)] border-transparent text-[var(--on-accent)]'
+                      : 'bg-[var(--surface-secondary)] border-[var(--separator)] text-[var(--label-secondary)] hover:text-[var(--label-primary)]'
+                  )}
+                >
+                  <Folder className="w-3.5 h-3.5" />
+                  <span>{folder.name}</span>
+                  <span className="font-mono tabular-nums opacity-80">({folder.fileCount})</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
 
       {organizeMessage && (
-        <Banner
+        <AppleBanner
           status="success"
           title="Library Organization Complete"
           description={organizeMessage}
-          isDismissable
           onDismiss={() => setOrganizeMessage(null)}
         />
       )}
 
-      {/* Batch Selection Bar */}
+      {/* Batch Selection Toolbar */}
       {selectedPaths.size > 0 && (
-        <Card padding={2} variant="muted">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Badge label={`${selectedPaths.size} selected`} variant="purple" />
-              <Button
-                label="Select All Visible"
-                size="sm"
-                variant="ghost"
-                onClick={() =>
-                  setSelectedPaths(new Set(filteredItems.map((i) => i.path)))
-                }
-              />
-              <Button
-                label="Clear Selection"
-                size="sm"
-                variant="ghost"
-                onClick={() => setSelectedPaths(new Set())}
-              />
-            </div>
-
-            <Button
-              label={`Delete Selected (${selectedPaths.size})`}
+        <div className="liquid-glass rounded-[18px] p-2.5 sm:px-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <AppleBadge label={`${selectedPaths.size} selected`} variant="accent" />
+            <AppleButton
+              label="Select All Visible"
               size="sm"
-              variant="destructive"
-              icon={<Trash2 className="w-3.5 h-3.5" />}
-              onClick={() => setShowBatchDeleteDialog(true)}
+              variant="ghost"
+              onClick={() => setSelectedPaths(new Set(filteredItems.map((i) => i.path)))}
+            />
+            <AppleButton
+              label="Clear"
+              size="sm"
+              variant="ghost"
+              onClick={() => setSelectedPaths(new Set())}
             />
           </div>
-        </Card>
+
+          <AppleButton
+            label={`Delete Selected (${selectedPaths.size})`}
+            size="sm"
+            variant="destructive"
+            icon={<Trash2 className="w-3.5 h-3.5" />}
+            onClick={() => setShowBatchDeleteDialog(true)}
+          />
+        </div>
       )}
 
-      {/* Content */}
+      {/* Library Grid */}
       {isLoading ? (
         <div className="py-16 flex flex-col items-center justify-center gap-3">
-          <Loader2 className="w-7 h-7 animate-spin text-[var(--color-icon-accent)]" />
-          <span className="text-sm text-[var(--color-text-secondary)]">
+          <Loader2 className="w-7 h-7 animate-spin text-[var(--accent-text)]" />
+          <span className="text-[14px] text-[var(--label-secondary)]">
             Scanning organized media library...
           </span>
         </div>
       ) : filteredItems.length === 0 ? (
-        <Card padding={6}>
-          <EmptyState
-            icon={<Film className="w-8 h-8 text-[var(--color-icon-accent)]" />}
-            title="No media files found"
-            description="Completed downloads and organized channel folders will appear here automatically."
-          />
-        </Card>
+        <div className="rounded-[22px] border border-[var(--separator)] bg-[var(--surface-card)] shadow-[var(--shadow-card)] py-14 px-6 text-center space-y-2.5">
+          <div className="w-12 h-12 rounded-[16px] bg-[var(--accent-soft)] text-[var(--accent-text)] flex items-center justify-center mx-auto">
+            <Film className="w-6 h-6" />
+          </div>
+          <h3 className="text-[16px] font-bold text-[var(--label-primary)]">No media files found</h3>
+          <p className="text-[13px] text-[var(--label-secondary)] max-w-md mx-auto">
+            Completed downloads and organized channel folders will appear here automatically.
+          </p>
+        </div>
       ) : (
         <div className="space-y-6">
           {groupedSections.map((section) => {
@@ -433,14 +424,14 @@ export function GalleryView() {
             return (
               <section key={section.key} className="space-y-3">
                 {groupMode !== 'flat' && !selectedFolder && (
-                  <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-[var(--color-border)]">
+                  <div className="flex items-center justify-between gap-2 pb-2 border-b border-[var(--separator)]">
                     <div className="flex items-center gap-2 min-w-0">
-                      <Folder className="w-4 h-4 text-[var(--color-icon-accent)] shrink-0" />
-                      <h3 className="text-sm font-bold text-[var(--color-text-primary)] truncate">
+                      <Folder className="w-4 h-4 text-[var(--accent-text)] shrink-0" />
+                      <h3 className="text-[15px] font-bold text-[var(--label-primary)] truncate">
                         {section.title}
                       </h3>
-                      <Badge label={`${section.items.length}`} variant="neutral" />
-                      <span className="text-xs font-mono tabular-nums text-[var(--color-text-secondary)]">
+                      <AppleBadge label={`${section.items.length}`} variant="neutral" />
+                      <span className="text-[12px] font-mono tabular-nums text-[var(--label-secondary)]">
                         {formatBytes(sectionBytes)}
                       </span>
                     </div>
@@ -449,7 +440,7 @@ export function GalleryView() {
                       <a
                         href={getFolderZipUrl(section.title)}
                         download
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium text-[var(--color-text-accent)] hover:bg-[var(--color-accent-muted)]"
+                        className="apple-focus inline-flex items-center gap-1.5 min-h-[34px] px-2.5 py-1 rounded-[10px] text-[12px] font-semibold text-[var(--accent-text)] hover:bg-[var(--accent-soft)] transition-colors"
                       >
                         <FolderArchive className="w-3.5 h-3.5" />
                         ZIP
@@ -458,15 +449,7 @@ export function GalleryView() {
                   </div>
                 )}
 
-                <div
-                  className={cn(
-                    viewMode === 'list'
-                      ? 'flex flex-col gap-2'
-                      : viewMode === 'compact'
-                        ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3'
-                        : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4'
-                  )}
-                >
+                <div className={gridClass}>
                   {section.items.map((item) => (
                     <GalleryCard
                       key={item.id || item.path}
@@ -484,15 +467,14 @@ export function GalleryView() {
         </div>
       )}
 
-      <AlertDialog
+      <AppleAlertDialog
         isOpen={showBatchDeleteDialog}
-        onOpenChange={setShowBatchDeleteDialog}
+        onClose={() => setShowBatchDeleteDialog(false)}
         title="Delete Selected Media Files?"
         description={`Permanently delete ${selectedPaths.size} selected file(s) from server storage? This cannot be undone.`}
-        actionLabel="Delete All Selected"
-        actionVariant="destructive"
-        isActionLoading={isBatchDeleting}
-        onAction={handleConfirmBatchDelete}
+        confirmLabel="Delete All"
+        isLoading={isBatchDeleting}
+        onConfirm={handleConfirmBatchDelete}
       />
     </div>
   );

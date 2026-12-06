@@ -16,8 +16,17 @@ export interface PlayerMedia {
   isHls?: boolean;
 }
 
+export interface LightboxPhoto {
+  url: string;
+  downloadUrl: string;
+  title: string;
+  channel?: string;
+  humanSize?: string;
+}
+
 interface PlayerContextType {
   currentMedia: PlayerMedia | null;
+  lightboxPhoto: LightboxPhoto | null;
   isPlaying: boolean;
   currentTime: number;
   duration: number;
@@ -36,6 +45,8 @@ interface PlayerContextType {
       downloadUrl?: string;
     }
   ) => void;
+  openPhotoLightbox: (photo: LightboxPhoto) => void;
+  closePhotoLightbox: () => void;
   togglePlay: () => void;
   syncPlaying: (playing: boolean) => void;
   seek: (time: number) => void;
@@ -65,6 +76,7 @@ function isAudioItem(name?: string, format?: string, itemType?: string): boolean
 
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [currentMedia, setCurrentMedia] = useState<PlayerMedia | null>(null);
+  const [lightboxPhoto, setLightboxPhoto] = useState<LightboxPhoto | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -151,6 +163,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         isAudio,
       };
 
+      setLightboxPhoto(null);
       setCurrentMedia(media);
       setCurrentTime(0);
       setDuration(0);
@@ -201,6 +214,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         isHls,
       };
 
+      setLightboxPhoto(null);
       setCurrentMedia(media);
       setCurrentTime(0);
       setDuration(0);
@@ -212,6 +226,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     },
     [updateMediaSessionMetadata]
   );
+
+  const openPhotoLightbox = useCallback((photo: LightboxPhoto) => {
+    setLightboxPhoto(photo);
+  }, []);
+
+  const closePhotoLightbox = useCallback(() => {
+    setLightboxPhoto(null);
+  }, []);
 
   const syncPlaying = useCallback((playing: boolean) => {
     setIsPlaying(playing);
@@ -334,6 +356,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     <PlayerContext.Provider
       value={{
         currentMedia,
+        lightboxPhoto,
         isPlaying,
         currentTime,
         duration,
@@ -342,6 +365,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         setIsExpanded,
         playMedia,
         playStream,
+        openPhotoLightbox,
+        closePhotoLightbox,
         togglePlay,
         syncPlaying,
         seek,

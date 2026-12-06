@@ -12,6 +12,24 @@ function resolveSystemTheme(): 'dark' | 'light' {
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
+function syncThemeColorMeta(resolved: 'dark' | 'light') {
+  if (typeof document === 'undefined') return;
+  const color = resolved === 'dark' ? '#000000' : '#F2F2F7';
+  const metas = document.querySelectorAll('meta[name="theme-color"]');
+  if (metas.length === 0) {
+    const meta = document.createElement('meta');
+    meta.name = 'theme-color';
+    meta.content = color;
+    document.head.appendChild(meta);
+    return;
+  }
+  metas.forEach((el) => {
+    if (!el.getAttribute('media')) {
+      el.setAttribute('content', color);
+    }
+  });
+}
+
 export function useTheme() {
   const [theme, setThemeState] = useState<ThemeMode>('system');
   const [effectiveTheme, setEffectiveTheme] = useState<'dark' | 'light'>('dark');
@@ -37,6 +55,7 @@ export function useTheme() {
       root.classList.add(resolved);
       root.setAttribute('data-theme', resolved);
       root.style.colorScheme = resolved;
+      syncThemeColorMeta(resolved);
     };
 
     apply();

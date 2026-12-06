@@ -5,11 +5,12 @@ import { DownloadTask, ViewMode } from '@/types';
 import { detectPlatform, cn } from '@/lib/utils';
 import { usePlayer } from '@/context/PlayerContext';
 import { cancelTask, retryTask, deleteTask } from '@/lib/api';
-import { Button } from '@astryxdesign/core/Button';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { Badge } from '@astryxdesign/core/Badge';
-import { ProgressBar } from '@astryxdesign/core/ProgressBar';
-import { AlertDialog } from '@astryxdesign/core/AlertDialog';
+import {
+  AppleAlertDialog,
+  AppleBadge,
+  AppleButton,
+  AppleIconButton,
+} from '@/components/ui/ApplePrimitives';
 import {
   Play,
   RotateCcw,
@@ -20,6 +21,10 @@ import {
   Film,
   Music,
   AlertCircle,
+  CheckCircle2,
+  Clock,
+  ArrowDownCircle,
+  Ban,
 } from 'lucide-react';
 
 interface TaskCardProps {
@@ -31,20 +36,28 @@ interface TaskCardProps {
 
 function getStatusBadge(
   status: DownloadTask['status']
-): { label: string; variant: 'success' | 'info' | 'warning' | 'error' | 'neutral' } {
+): {
+  label: string;
+  variant: 'success' | 'info' | 'warning' | 'danger' | 'neutral';
+  icon: React.ReactNode;
+} {
   switch (status) {
     case 'completed':
-      return { label: 'Completed', variant: 'success' };
+      return { label: 'Done', variant: 'success', icon: <CheckCircle2 className="w-3 h-3" /> };
     case 'downloading':
-      return { label: 'Downloading', variant: 'info' };
+      return {
+        label: 'Active',
+        variant: 'info',
+        icon: <ArrowDownCircle className="w-3 h-3" />,
+      };
     case 'queued':
-      return { label: 'Queued', variant: 'neutral' };
+      return { label: 'Queued', variant: 'neutral', icon: <Clock className="w-3 h-3" /> };
     case 'failed':
-      return { label: 'Failed', variant: 'error' };
+      return { label: 'Failed', variant: 'danger', icon: <AlertCircle className="w-3 h-3" /> };
     case 'cancelled':
-      return { label: 'Cancelled', variant: 'warning' };
+      return { label: 'Cancelled', variant: 'warning', icon: <Ban className="w-3 h-3" /> };
     default:
-      return { label: status, variant: 'neutral' };
+      return { label: status, variant: 'neutral', icon: null };
   }
 }
 
@@ -76,6 +89,7 @@ export function TaskCard({
   const isRetryable = task.status === 'failed' || task.status === 'cancelled';
   const statusBadge = getStatusBadge(task.status);
   const isAudio = task.format === 'audio';
+  const clampedPct = Math.max(0, Math.min(100, task.percent || 0));
 
   const handleRetry = async () => {
     setIsActionLoading(true);
@@ -121,7 +135,7 @@ export function TaskCard({
   const renderThumbnail = (sizeClass: string) => (
     <div
       className={cn(
-        'relative rounded-lg overflow-hidden border border-[var(--color-border)] bg-[var(--color-background-muted)] shrink-0 flex items-center justify-center',
+        'relative rounded-[12px] overflow-hidden border border-[var(--separator)] bg-[var(--surface-secondary)] shrink-0 flex items-center justify-center',
         sizeClass
       )}
     >
@@ -134,59 +148,65 @@ export function TaskCard({
           onError={() => setImgError(true)}
         />
       ) : isAudio ? (
-        <Music className="w-5 h-5 text-[var(--color-icon-accent)]" />
+        <Music className="w-5 h-5 text-[var(--accent-text)]" />
       ) : (
-        <Film className="w-5 h-5 text-[var(--color-icon-secondary)]" />
+        <Film className="w-5 h-5 text-[var(--label-tertiary)]" />
       )}
       {task.duration && (
-        <span className="absolute bottom-1 right-1 px-1 py-0.5 rounded bg-black/75 text-white text-[10px] font-mono tabular-nums leading-none">
+        <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded-md bg-black/75 text-white text-[11px] font-mono tabular-nums leading-none">
           {task.duration}
         </span>
       )}
     </div>
   );
 
-  // Compact list row view
+  // List density row
   if (viewMode === 'list') {
     return (
       <>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-2.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-background-card)] hover:border-[var(--color-border-emphasized)] transition-colors">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-[16px] border border-[var(--separator)] bg-[var(--surface-card)] shadow-[var(--shadow-card)] hover:border-[var(--separator-strong)] transition-colors">
           <div className="flex items-center gap-3 min-w-0 flex-1">
-            {renderThumbnail('w-14 h-9')}
+            {renderThumbnail('w-16 h-10')}
 
             <div className="flex-1 min-w-0 space-y-0.5">
               <div className="flex items-center gap-2 min-w-0">
-                <p className="text-sm font-semibold text-[var(--color-text-primary)] truncate">
+                <p className="text-[14px] font-semibold text-[var(--label-primary)] truncate">
                   {displayTitle}
                 </p>
-                <Badge label={statusBadge.label} variant={statusBadge.variant} />
+                <AppleBadge
+                  label={statusBadge.label}
+                  variant={statusBadge.variant}
+                  icon={statusBadge.icon}
+                />
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-text-secondary)]">
+              <div className="flex flex-wrap items-center gap-2 text-[12px] text-[var(--label-secondary)]">
                 <span className="truncate max-w-[180px]">{displaySubtitle}</span>
                 {task.format && (
-                  <span className="font-mono uppercase text-[11px]">{task.format}</span>
+                  <span className="font-mono uppercase text-[11px] text-[var(--accent-text)]">
+                    {task.format}
+                  </span>
                 )}
                 {task.humanSize && (
                   <span className="font-mono tabular-nums">{task.humanSize}</span>
                 )}
                 {isDownloading && (
-                  <span className="font-mono tabular-nums text-[var(--color-text-info)]">
-                    {Math.round(task.percent)}% {task.speed ? `· ${task.speed}` : ''}
+                  <span className="font-mono tabular-nums text-[var(--status-info)] font-semibold">
+                    {Math.round(clampedPct)}% {task.speed ? `· ${task.speed}` : ''}
                     {task.eta ? ` · ETA ${task.eta}` : ''}
                   </span>
                 )}
               </div>
 
               {task.errorMessage && (
-                <div className="flex items-center gap-1.5 text-xs text-[var(--color-text-error)]">
+                <div className="flex items-center gap-1.5 text-[12px] text-[var(--status-danger)]">
                   <AlertCircle className="w-3.5 h-3.5 shrink-0" />
                   <span className="truncate">{task.errorMessage}</span>
                   {needsCookieHint(task.errorMessage) && onOpenCookies && (
                     <button
                       type="button"
                       onClick={onOpenCookies}
-                      className="underline font-semibold shrink-0 hover:opacity-80"
+                      className="underline font-semibold shrink-0 hover:opacity-80 cursor-pointer"
                     >
                       Cookies
                     </button>
@@ -199,7 +219,7 @@ export function TaskCard({
           <div className="flex items-center gap-1.5 shrink-0 justify-end">
             {isCompleted && (
               <>
-                <Button
+                <AppleButton
                   label="Play"
                   size="sm"
                   variant="primary"
@@ -209,23 +229,24 @@ export function TaskCard({
                 <a
                   href={downloadHref}
                   download
-                  className="inline-flex items-center justify-center p-1.5 rounded-lg border border-[var(--color-border)] bg-[var(--color-background-muted)] text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)]"
+                  className="apple-focus inline-flex items-center justify-center min-h-[44px] min-w-[44px] md:min-h-[32px] md:min-w-[32px] p-2 md:p-1.5 rounded-[10px] border border-[var(--separator)] bg-[var(--surface-secondary)] text-[var(--label-primary)] hover:bg-[var(--surface-pressed)] transition-colors"
                   title="Save file to device"
+                  aria-label="Save file to device"
                 >
-                  <Download className="w-3.5 h-3.5" />
+                  <Download className="w-4 h-4 md:w-3.5 md:h-3.5" />
                 </a>
-                <IconButton
+                <AppleIconButton
                   label="Delete file from disk"
                   size="sm"
                   variant="ghost"
-                  icon={<Trash2 className="w-4 h-4 text-[var(--color-text-error)]" />}
+                  icon={<Trash2 className="w-4 h-4 text-[var(--status-danger)]" />}
                   onClick={() => setShowDiskDeleteDialog(true)}
                 />
               </>
             )}
 
             {isRetryable && (
-              <Button
+              <AppleButton
                 label="Retry"
                 size="sm"
                 variant="secondary"
@@ -236,116 +257,122 @@ export function TaskCard({
             )}
 
             {(task.status === 'downloading' || task.status === 'queued') && (
-              <IconButton
+              <AppleIconButton
                 label="Cancel task"
                 size="sm"
-                variant="ghost"
+                variant="secondary"
                 isLoading={isActionLoading}
-                icon={<X className="w-4 h-4" />}
+                icon={<Ban className="w-3.5 h-3.5" />}
                 onClick={handleCancel}
               />
             )}
 
-            <IconButton
+            <AppleIconButton
               label="Remove from queue"
               size="sm"
               variant="ghost"
-              tooltip="Remove from queue"
               isLoading={isActionLoading}
-              icon={<X className="w-3.5 h-3.5" />}
+              icon={<X className="w-4 h-4" />}
               onClick={handleRemoveQueue}
             />
           </div>
         </div>
 
-        <AlertDialog
+        <AppleAlertDialog
           isOpen={showDiskDeleteDialog}
-          onOpenChange={setShowDiskDeleteDialog}
+          onClose={() => setShowDiskDeleteDialog(false)}
           title="Delete File from Server Disk?"
           description={`Permanently delete "${displayTitle}" from storage and remove this task from your queue?`}
-          actionLabel="Delete File"
-          actionVariant="destructive"
-          isActionLoading={isActionLoading}
-          onAction={handleConfirmDeleteDisk}
+          confirmLabel="Delete File"
+          isLoading={isActionLoading}
+          onConfirm={handleConfirmDeleteDisk}
         />
       </>
     );
   }
 
-  // Standard and Compact card layout
+  // Standard and Compact cards (opaque grouped content layer)
   return (
     <>
       <div
         className={cn(
-          'flex flex-col justify-between rounded-xl border border-[var(--color-border)] bg-[var(--color-background-card)] transition-colors hover:border-[var(--color-border-emphasized)]',
-          viewMode === 'compact' ? 'p-2.5 gap-2' : 'p-3.5 gap-3'
+          'flex flex-col justify-between rounded-[18px] border border-[var(--separator)] bg-[var(--surface-card)] shadow-[var(--shadow-card)] transition-colors hover:border-[var(--separator-strong)]',
+          viewMode === 'compact' ? 'p-3 gap-2.5' : 'p-4 gap-3'
         )}
       >
-        {/* Top Metadata */}
         <div className="flex items-start gap-3 min-w-0">
-          {renderThumbnail(viewMode === 'compact' ? 'w-16 h-11' : 'w-24 h-14')}
+          {renderThumbnail(viewMode === 'compact' ? 'w-20 h-12' : 'w-24 h-14')}
 
           <div className="flex-1 min-w-0 space-y-1">
             <h4
               className={cn(
-                'font-semibold text-[var(--color-text-primary)] leading-snug',
-                viewMode === 'compact' ? 'text-xs line-clamp-1' : 'text-sm line-clamp-2'
+                'font-semibold text-[var(--label-primary)] leading-snug',
+                viewMode === 'compact' ? 'text-[13px] line-clamp-1' : 'text-[14px] line-clamp-2'
               )}
               title={displayTitle}
             >
               {displayTitle}
             </h4>
 
-            <p className="text-xs text-[var(--color-text-secondary)] truncate">
+            <p className="text-[12px] text-[var(--label-secondary)] truncate">
               {displaySubtitle}
               {task.humanSize ? ` · ${task.humanSize}` : ''}
             </p>
 
-            <div className="flex flex-wrap items-center gap-1">
-              <Badge label={platformName} variant="neutral" />
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <AppleBadge label={platformName} variant="neutral" />
               {task.format && (
-                <Badge label={task.format.toUpperCase()} variant="purple" />
+                <AppleBadge label={task.format.toUpperCase()} variant="accent" />
               )}
-              <Badge label={statusBadge.label} variant={statusBadge.variant} />
+              <AppleBadge
+                label={statusBadge.label}
+                variant={statusBadge.variant}
+                icon={statusBadge.icon}
+              />
             </div>
           </div>
         </div>
 
-        {/* Active Progress Bar (omitted once completed) */}
         {!isCompleted && !task.errorMessage && (
-          <div className="space-y-1">
-            <ProgressBar
-              label={`Download progress for ${displayTitle}`}
-              isLabelHidden
-              value={Math.max(0, Math.min(100, task.percent || 0))}
-              max={100}
-              hasValueLabel
-              variant={
-                isDownloading
-                  ? 'accent'
-                  : task.status === 'cancelled'
-                    ? 'warning'
-                    : 'neutral'
-              }
-            />
-            {isDownloading && (
-              <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-[var(--color-text-secondary)]">
-                <span>{task.speed || 'Starting...'}</span>
-                <span>{task.eta ? `ETA ${task.eta}` : ''}</span>
-              </div>
-            )}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[12px] font-mono tabular-nums text-[var(--label-secondary)]">
+              <span>{isDownloading ? task.speed || 'Starting...' : statusBadge.label}</span>
+              <span className="font-semibold text-[var(--label-primary)]">
+                {Math.round(clampedPct)}%
+                {isDownloading && task.eta ? ` · ETA ${task.eta}` : ''}
+              </span>
+            </div>
+            <div
+              role="progressbar"
+              aria-valuenow={Math.round(clampedPct)}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-label={`Progress for ${displayTitle}`}
+              className="w-full h-1.5 rounded-full bg-[var(--surface-secondary)] overflow-hidden"
+            >
+              <div
+                className={cn(
+                  'h-full rounded-full transition-all duration-300',
+                  isDownloading
+                    ? 'bg-[var(--accent)]'
+                    : task.status === 'cancelled'
+                      ? 'bg-[var(--status-warning)]'
+                      : 'bg-[var(--label-tertiary)]'
+                )}
+                style={{ width: `${clampedPct}%` }}
+              />
+            </div>
           </div>
         )}
 
-        {/* Error Box across all view modes */}
         {task.errorMessage && (
-          <div className="rounded-lg px-2.5 py-2 bg-[var(--color-error-muted)] text-[var(--color-on-error-muted)] text-xs space-y-1.5">
-            <div className="flex items-start gap-1.5">
-              <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-              <span className="line-clamp-2">{task.errorMessage}</span>
+          <div className="rounded-[12px] px-3 py-2.5 bg-[var(--status-danger-soft)] text-[var(--status-danger)] text-[12px] space-y-2">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+              <span className="line-clamp-2 text-[var(--label-primary)]">{task.errorMessage}</span>
             </div>
             {needsCookieHint(task.errorMessage) && onOpenCookies && (
-              <Button
+              <AppleButton
                 label="Open Cookie Manager"
                 size="sm"
                 variant="secondary"
@@ -356,12 +383,11 @@ export function TaskCard({
           </div>
         )}
 
-        {/* Action Row */}
-        <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--color-border)]">
-          <div className="flex items-center gap-1.5">
+        <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[var(--separator)]">
+          <div className="flex items-center gap-2">
             {isCompleted && (
               <>
-                <Button
+                <AppleButton
                   label="Play"
                   size="sm"
                   variant="primary"
@@ -371,7 +397,7 @@ export function TaskCard({
                 <a
                   href={downloadHref}
                   download
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-[var(--color-border)] bg-[var(--color-background-muted)] text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
+                  className="apple-focus inline-flex items-center gap-1.5 min-h-[44px] md:min-h-[32px] px-3 rounded-[10px] text-[13px] font-semibold border border-[var(--separator)] bg-[var(--surface-secondary)] text-[var(--label-primary)] hover:bg-[var(--surface-pressed)] transition-colors"
                 >
                   <Download className="w-3.5 h-3.5" />
                   Save
@@ -380,7 +406,7 @@ export function TaskCard({
             )}
 
             {isRetryable && (
-              <Button
+              <AppleButton
                 label="Retry"
                 size="sm"
                 variant="secondary"
@@ -391,12 +417,12 @@ export function TaskCard({
             )}
 
             {(task.status === 'downloading' || task.status === 'queued') && (
-              <Button
+              <AppleButton
                 label="Cancel"
                 size="sm"
                 variant="secondary"
                 isLoading={isActionLoading}
-                icon={<X className="w-3.5 h-3.5" />}
+                icon={<Ban className="w-3.5 h-3.5" />}
                 onClick={handleCancel}
               />
             )}
@@ -404,37 +430,34 @@ export function TaskCard({
 
           <div className="flex items-center gap-1">
             {isCompleted && (
-              <IconButton
+              <AppleIconButton
                 label="Delete downloaded file"
-                tooltip="Delete file from disk"
                 size="sm"
                 variant="ghost"
-                icon={<Trash2 className="w-3.5 h-3.5 text-[var(--color-text-error)]" />}
+                icon={<Trash2 className="w-4 h-4 text-[var(--status-danger)]" />}
                 onClick={() => setShowDiskDeleteDialog(true)}
               />
             )}
-            <IconButton
+            <AppleIconButton
               label="Remove from queue"
-              tooltip="Remove from queue"
               size="sm"
               variant="ghost"
               isLoading={isActionLoading}
-              icon={<X className="w-3.5 h-3.5" />}
+              icon={<X className="w-4 h-4" />}
               onClick={handleRemoveQueue}
             />
           </div>
         </div>
       </div>
 
-      <AlertDialog
+      <AppleAlertDialog
         isOpen={showDiskDeleteDialog}
-        onOpenChange={setShowDiskDeleteDialog}
+        onClose={() => setShowDiskDeleteDialog(false)}
         title="Delete File from Server Disk?"
         description={`Permanently delete "${displayTitle}" from storage and remove this task from your queue?`}
-        actionLabel="Delete File"
-        actionVariant="destructive"
-        isActionLoading={isActionLoading}
-        onAction={handleConfirmDeleteDisk}
+        confirmLabel="Delete File"
+        isLoading={isActionLoading}
+        onConfirm={handleConfirmDeleteDisk}
       />
     </>
   );

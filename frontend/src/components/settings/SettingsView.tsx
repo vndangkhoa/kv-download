@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { OrganizeMode, ThemeMode, YtDlpVersionInfo } from '@/types';
+import { PwaState } from '@/hooks/usePwa';
 import {
   fetchStorageSettings,
   updateStorageSettings,
@@ -14,17 +15,21 @@ import {
   getSavedRateLimit,
   setSavedRateLimit,
 } from '@/lib/api';
-import { Section } from '@astryxdesign/core/Section';
-import { Card } from '@astryxdesign/core/Card';
-import { Button } from '@astryxdesign/core/Button';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { Selector } from '@astryxdesign/core/Selector';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { Banner } from '@astryxdesign/core/Banner';
-import { Badge } from '@astryxdesign/core/Badge';
+import {
+  AppleBadge,
+  AppleBanner,
+  AppleButton,
+  AppleInsetGroup,
+  AppleSegmentedControl,
+  AppleSelect,
+} from '@/components/ui/ApplePrimitives';
+import { ApiDocsView } from '@/components/api-docs/ApiDocsView';
 import {
   Check,
+  ChevronDown,
+  ChevronRight,
   Cpu,
+  Download,
   FolderCog,
   FolderSync,
   HardDrive,
@@ -32,35 +37,21 @@ import {
   Moon,
   RefreshCw,
   Save,
+  Smartphone,
   Sun,
 } from 'lucide-react';
 
 interface SettingsViewProps {
   theme: ThemeMode;
   onSetTheme: (t: ThemeMode) => void;
+  pwa?: PwaState;
 }
 
-const ORGANIZE_OPTIONS: { label: string; value: OrganizeMode; description: string }[] = [
-  {
-    label: 'Category / Channel',
-    value: 'category_channel',
-    description: 'Videos/ChannelName/Group/file.mp4 (Recommended)',
-  },
-  {
-    label: 'Channel / Category',
-    value: 'channel_category',
-    description: 'ChannelName/Videos/file.mp4',
-  },
-  {
-    label: 'Platform / Channel',
-    value: 'platform_channel',
-    description: 'YouTube/ChannelName/file.mp4',
-  },
-  {
-    label: 'Flat by Category',
-    value: 'flat_category',
-    description: 'Videos/file.mp4, Music/file.mp3',
-  },
+const ORGANIZE_OPTIONS: { label: string; value: OrganizeMode }[] = [
+  { label: 'Category / Channel (Recommended)', value: 'category_channel' },
+  { label: 'Channel / Category', value: 'channel_category' },
+  { label: 'Platform / Channel', value: 'platform_channel' },
+  { label: 'Flat by Category', value: 'flat_category' },
 ];
 
 const WORKER_OPTIONS = ['1', '2', '3', '4', '5', '6', '8', '10', '12', '16'].map((n) => ({
@@ -95,7 +86,7 @@ const CHANNEL_OPTIONS = [
   { label: 'Master (Bleeding Edge)', value: 'master' },
 ];
 
-export function SettingsView({ theme, onSetTheme }: SettingsViewProps) {
+export function SettingsView({ theme, onSetTheme, pwa }: SettingsViewProps) {
   const [downloadDir, setDownloadDir] = useState('');
   const [organizeMode, setOrganizeMode] = useState<OrganizeMode>('category_channel');
   const [isSavingStorage, setIsSavingStorage] = useState(false);
@@ -108,6 +99,7 @@ export function SettingsView({ theme, onSetTheme }: SettingsViewProps) {
   const [maxWorkers, setMaxWorkers] = useState('4');
   const [connectionsPerTask, setConnectionsPerTask] = useState('24');
   const [speedLimit, setSpeedLimit] = useState('');
+  const [showApiDocs, setShowApiDocs] = useState(false);
 
   const [feedback, setFeedback] = useState<{
     status: 'success' | 'error' | 'info';
@@ -168,11 +160,11 @@ export function SettingsView({ theme, onSetTheme }: SettingsViewProps) {
         title: 'Storage & Organization Settings Saved',
         desc: `Destination: ${updated.downloadDir} · Layout: ${updated.organizeMode}`,
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       setFeedback({
         status: 'error',
         title: 'Failed to save storage settings',
-        desc: err?.message,
+        desc: err instanceof Error ? err.message : undefined,
       });
     } finally {
       setIsSavingStorage(false);
@@ -190,11 +182,11 @@ export function SettingsView({ theme, onSetTheme }: SettingsViewProps) {
         title: 'Library Re-organized Successfully',
         desc: `Relocated ${res.movedFiles ?? 0} files into ${res.organizeMode || organizeMode} layout (${res.totalItems ?? 0} total items).`,
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       setFeedback({
         status: 'error',
         title: 'Failed to organize existing library',
-        desc: err?.message,
+        desc: err instanceof Error ? err.message : undefined,
       });
     } finally {
       setIsOrganizing(false);
@@ -213,11 +205,11 @@ export function SettingsView({ theme, onSetTheme }: SettingsViewProps) {
         title: 'Extraction Engine Updated',
         desc: res.message,
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       setFeedback({
         status: 'error',
         title: 'Engine update failed',
-        desc: err?.message,
+        desc: err instanceof Error ? err.message : undefined,
       });
     } finally {
       setIsUpdatingEngine(false);
@@ -234,11 +226,11 @@ export function SettingsView({ theme, onSetTheme }: SettingsViewProps) {
         status: 'info',
         title: `Concurrent workers updated to ${updated.maxWorkers}`,
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       setFeedback({
         status: 'error',
         title: 'Failed to update concurrent workers',
-        desc: err?.message,
+        desc: err instanceof Error ? err.message : undefined,
       });
     }
   };
@@ -253,11 +245,11 @@ export function SettingsView({ theme, onSetTheme }: SettingsViewProps) {
         status: 'info',
         title: `Connections per download set to ${updated.connectionsPerTask}`,
       });
-    } catch (err: any) {
+    } catch (err: unknown) {
       setFeedback({
         status: 'error',
         title: 'Failed to update connections per download',
-        desc: err?.message,
+        desc: err instanceof Error ? err.message : undefined,
       });
     }
   };
@@ -272,7 +264,9 @@ export function SettingsView({ theme, onSetTheme }: SettingsViewProps) {
       setSavedRateLimit(normalized);
       setFeedback({
         status: 'info',
-        title: normalized ? `Rate limit set to ${normalized}/s` : 'Rate limit set to Unlimited (Max NAS Speed)',
+        title: normalized
+          ? `Rate limit set to ${normalized}/s`
+          : 'Rate limit set to Unlimited (Max NAS Speed)',
       });
     } catch {
       setFeedback({
@@ -285,203 +279,294 @@ export function SettingsView({ theme, onSetTheme }: SettingsViewProps) {
   const ytdlpVersionLabel = ytdlpInfo?.version || ytdlpInfo?.current;
   const connectionOptions = CONNECTION_OPTIONS.some((o) => o.value === connectionsPerTask)
     ? CONNECTION_OPTIONS
-    : [{ label: `${connectionsPerTask} Connections (Custom)`, value: connectionsPerTask }, ...CONNECTION_OPTIONS];
+    : [
+        { label: `${connectionsPerTask} Connections (Custom)`, value: connectionsPerTask },
+        ...CONNECTION_OPTIONS,
+      ];
   const speedOptions =
     !speedLimit || SPEED_OPTIONS.some((o) => o.value === speedLimit)
       ? SPEED_OPTIONS
       : [{ label: `${speedLimit}/s (Custom)`, value: speedLimit }, ...SPEED_OPTIONS];
 
   return (
-    <div className="max-w-4xl mx-auto space-y-5">
+    <div className="max-w-4xl mx-auto space-y-6">
       {feedback && (
-        <Banner
+        <AppleBanner
           status={feedback.status}
           title={feedback.title}
           description={feedback.desc}
-          isDismissable
           onDismiss={() => setFeedback(null)}
         />
       )}
 
       {/* Storage & Folder Organization */}
-      <Section variant="section" padding={4}>
-        <div className="space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-lg bg-[var(--color-accent-muted)] text-[var(--color-icon-accent)] flex items-center justify-center">
-                <FolderCog className="w-4.5 h-4.5" />
-              </div>
-              <div>
-                <h2 className="text-base font-bold text-[var(--color-text-primary)]">
-                  Storage & Folder Organization
-                </h2>
-                <p className="text-xs text-[var(--color-text-secondary)]">
-                  Configure download directory and automatic channel/group folder layout
-                </p>
-              </div>
+      <AppleInsetGroup
+        title="Storage & Folder Organization"
+        footer="Controls where completed transfers are saved and how channels, playlists, and categories map into subfolders."
+      >
+        <div className="p-4 space-y-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-[10px] bg-[var(--accent-soft)] text-[var(--accent-text)] flex items-center justify-center shrink-0">
+              <FolderCog className="w-4 h-4" />
             </div>
+            <label
+              htmlFor="settings-download-dir"
+              className="text-[14px] font-semibold text-[var(--label-primary)]"
+            >
+              Server Download Directory
+            </label>
           </div>
-
-          <Card padding={4}>
-            <div className="space-y-4">
-              <TextInput
-                label="Server Download Directory"
-                startIcon={HardDrive}
-                width="100%"
-                value={downloadDir}
-                onChange={(val) => setDownloadDir(val)}
-                placeholder="/path/to/downloads"
-                description="Completed media files are stored under this path on the server."
-              />
-
-              <Selector
-                label="Folder Organization Mode"
-                width="100%"
-                value={organizeMode}
-                onChange={(val) => setOrganizeMode(val as OrganizeMode)}
-                options={ORGANIZE_OPTIONS}
-                description="Controls how channels, playlists, platforms, and media categories map into subfolders."
-              />
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--color-border)]">
-                <Button
-                  label="Auto-Organize Existing Library"
-                  size="sm"
-                  variant="secondary"
-                  isLoading={isOrganizing}
-                  icon={<FolderSync className="w-3.5 h-3.5" />}
-                  onClick={handleOrganizeNow}
-                />
-                <Button
-                  label="Save Storage Settings"
-                  size="sm"
-                  variant="primary"
-                  isLoading={isSavingStorage}
-                  icon={<Save className="w-3.5 h-3.5" />}
-                  onClick={handleSaveStorage}
-                />
-              </div>
-            </div>
-          </Card>
+          <div className="relative flex items-center">
+            <HardDrive
+              className="w-4 h-4 text-[var(--label-tertiary)] absolute left-3 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              id="settings-download-dir"
+              type="text"
+              value={downloadDir}
+              onChange={(e) => setDownloadDir(e.target.value)}
+              placeholder="/download"
+              className="apple-focus w-full min-h-[44px] md:min-h-[38px] pl-9 pr-3 rounded-[12px] bg-[var(--surface-secondary)] border border-[var(--separator)] text-[14px] font-mono text-[var(--label-primary)]"
+            />
+          </div>
         </div>
-      </Section>
+
+        <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p className="text-[14px] font-semibold text-[var(--label-primary)]">
+              Folder Organization Mode
+            </p>
+            <p className="text-[12px] text-[var(--label-secondary)]">
+              Videos/ChannelName/Group/file.mp4
+            </p>
+          </div>
+          <AppleSelect
+            ariaLabel="Folder Organization Mode"
+            value={organizeMode}
+            onChange={(val) => setOrganizeMode(val)}
+            options={ORGANIZE_OPTIONS}
+            className="sm:w-[300px]"
+          />
+        </div>
+
+        <div className="p-4 flex flex-wrap items-center justify-between gap-2.5 bg-[var(--surface-tertiary)]">
+          <AppleButton
+            label="Auto-Organize Existing Library"
+            size="sm"
+            variant="secondary"
+            isLoading={isOrganizing}
+            icon={<FolderSync className="w-3.5 h-3.5" />}
+            onClick={handleOrganizeNow}
+          />
+          <AppleButton
+            label="Save Storage Settings"
+            size="sm"
+            variant="primary"
+            isLoading={isSavingStorage}
+            icon={<Save className="w-3.5 h-3.5" />}
+            onClick={handleSaveStorage}
+          />
+        </div>
+      </AppleInsetGroup>
 
       {/* Extraction & Queue Engine */}
-      <Section variant="section" padding={4}>
-        <div className="space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-lg bg-[var(--color-accent-muted)] text-[var(--color-icon-accent)] flex items-center justify-center">
-                <Cpu className="w-4.5 h-4.5" />
-              </div>
-              <div>
-                <h2 className="text-base font-bold text-[var(--color-text-primary)]">
-                  Extraction & Transfer Engine
-                </h2>
-                <p className="text-xs text-[var(--color-text-secondary)]">
-                  Manage yt-dlp release channel, concurrent workers, and bandwidth cap
-                </p>
-              </div>
+      <AppleInsetGroup
+        title="Extraction & Transfer Engine"
+        footer="Higher connection fan-out saturates NAS Gigabit+ WAN links across HLS segments and parallel byte ranges."
+      >
+        <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-[10px] bg-[var(--accent-soft)] text-[var(--accent-text)] flex items-center justify-center shrink-0">
+              <Cpu className="w-4 h-4" />
             </div>
-
-            {ytdlpVersionLabel && (
-              <Badge
-                label={`yt-dlp ${ytdlpVersionLabel}`}
-                variant="success"
-                icon={<Check className="w-3 h-3" />}
-              />
-            )}
+            <div>
+              <div className="flex items-center gap-2">
+                <p className="text-[14px] font-semibold text-[var(--label-primary)]">
+                  yt-dlp Release Channel
+                </p>
+                {ytdlpVersionLabel && (
+                  <AppleBadge
+                    label={ytdlpVersionLabel}
+                    variant="success"
+                    icon={<Check className="w-3 h-3" />}
+                  />
+                )}
+              </div>
+              <p className="text-[12px] text-[var(--label-secondary)]">
+                Choose release stream for site extractors
+              </p>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <Card padding={4}>
-              <div className="space-y-3">
-                <h3 className="text-sm font-semibold text-[var(--color-text-primary)]">
-                  yt-dlp Release Channel
-                </h3>
-                <Selector
-                  label="Release channel"
-                  isLabelHidden
-                  width="100%"
-                  value={channel}
-                  onChange={(val) => setChannel(val)}
-                  options={CHANNEL_OPTIONS}
-                />
-                <Button
-                  label="Update yt-dlp"
-                  size="sm"
-                  variant="secondary"
-                  isLoading={isUpdatingEngine}
-                  icon={<RefreshCw className="w-3.5 h-3.5" />}
-                  onClick={handleUpdateYtdlp}
-                />
-              </div>
-            </Card>
-
-            <Card padding={4}>
-              <div className="space-y-3">
-                <Selector
-                  label="Concurrent Download Workers"
-                  width="100%"
-                  value={maxWorkers}
-                  onChange={handleWorkersChange}
-                  options={WORKER_OPTIONS}
-                />
-                <Selector
-                  label="Connections per Download (HLS & Parallel)"
-                  width="100%"
-                  value={connectionsPerTask}
-                  onChange={handleConnectionsChange}
-                  options={connectionOptions}
-                  description="Higher connection fan-out saturates NAS Gigabit+ WAN links across HLS and direct files."
-                />
-                <Selector
-                  label="Per-Task Bandwidth Limit"
-                  width="100%"
-                  value={speedLimit}
-                  onChange={handleSpeedChange}
-                  options={speedOptions}
-                />
-              </div>
-            </Card>
+          <div className="flex flex-wrap items-center gap-2">
+            <AppleSelect
+              ariaLabel="Release channel"
+              value={channel}
+              onChange={(val) => setChannel(val)}
+              options={CHANNEL_OPTIONS}
+            />
+            <AppleButton
+              label="Update"
+              size="sm"
+              variant="secondary"
+              isLoading={isUpdatingEngine}
+              icon={<RefreshCw className="w-3.5 h-3.5" />}
+              onClick={handleUpdateYtdlp}
+            />
           </div>
         </div>
-      </Section>
 
-      {/* Appearance */}
-      <Section variant="section" padding={4}>
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-bold text-[var(--color-text-primary)]">Appearance</h2>
-            <p className="text-xs text-[var(--color-text-secondary)]">
-              Dual-polarity Astryx surface tokens for Light, Dark, and System modes
+            <p className="text-[14px] font-semibold text-[var(--label-primary)]">
+              Concurrent Download Workers
+            </p>
+            <p className="text-[12px] text-[var(--label-secondary)]">
+              Parallel active queue items
+            </p>
+          </div>
+          <AppleSelect
+            ariaLabel="Concurrent Download Workers"
+            value={maxWorkers}
+            onChange={handleWorkersChange}
+            options={WORKER_OPTIONS}
+            className="sm:w-[300px]"
+          />
+        </div>
+
+        <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p className="text-[14px] font-semibold text-[var(--label-primary)]">
+              Connections per Download
+            </p>
+            <p className="text-[12px] text-[var(--label-secondary)]">
+              Parallel streams for HLS & direct files
+            </p>
+          </div>
+          <AppleSelect
+            ariaLabel="Connections per Download"
+            value={connectionsPerTask}
+            onChange={handleConnectionsChange}
+            options={connectionOptions}
+            className="sm:w-[300px]"
+          />
+        </div>
+
+        <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p className="text-[14px] font-semibold text-[var(--label-primary)]">
+              Per-Task Bandwidth Limit
+            </p>
+            <p className="text-[12px] text-[var(--label-secondary)]">
+              Throttle individual transfers if needed
+            </p>
+          </div>
+          <AppleSelect
+            ariaLabel="Per-Task Bandwidth Limit"
+            value={speedLimit}
+            onChange={handleSpeedChange}
+            options={speedOptions}
+            className="sm:w-[300px]"
+          />
+        </div>
+      </AppleInsetGroup>
+
+      {/* Appearance & PWA */}
+      <AppleInsetGroup title="Appearance & App Experience">
+        <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <p className="text-[14px] font-semibold text-[var(--label-primary)]">Appearance</p>
+            <p className="text-[12px] text-[var(--label-secondary)]">
+              Adapts automatically to system Dark Mode and PWA window chrome
             </p>
           </div>
 
-          <SegmentedControl
-            label="Theme preference"
+          <AppleSegmentedControl
+            ariaLabel="Theme preference"
             size="md"
             value={theme}
-            onChange={(val) => onSetTheme(val as ThemeMode)}
-          >
-            <SegmentedControlItem
-              value="light"
-              label="Light"
-              icon={<Sun className="w-4 h-4" />}
-            />
-            <SegmentedControlItem
-              value="dark"
-              label="Dark"
-              icon={<Moon className="w-4 h-4" />}
-            />
-            <SegmentedControlItem
-              value="system"
-              label="System"
-              icon={<Laptop className="w-4 h-4" />}
-            />
-          </SegmentedControl>
+            onChange={(val) => onSetTheme(val)}
+            options={[
+              { value: 'light', label: 'Light', icon: <Sun className="w-4 h-4" /> },
+              { value: 'dark', label: 'Dark', icon: <Moon className="w-4 h-4" /> },
+              { value: 'system', label: 'System', icon: <Laptop className="w-4 h-4" /> },
+            ]}
+          />
         </div>
-      </Section>
+
+        <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-[10px] bg-[var(--accent-soft)] text-[var(--accent-text)] flex items-center justify-center shrink-0">
+              <Smartphone className="w-4 h-4" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <p className="text-[14px] font-semibold text-[var(--label-primary)]">
+                  Progressive Web App (PWA)
+                </p>
+                <AppleBadge
+                  label={
+                    pwa?.isStandalone
+                      ? 'Standalone App'
+                      : pwa?.swReady
+                        ? 'Offline Ready'
+                        : 'Web Session'
+                  }
+                  variant={pwa?.isStandalone ? 'success' : 'accent'}
+                />
+              </div>
+              <p className="text-[12px] text-[var(--label-secondary)]">
+                {pwa?.isStandalone
+                  ? 'Running as an installed app with share target & quick shortcuts.'
+                  : 'Install to your Home Screen or Desktop Dock for native full-screen launch & link sharing.'}
+              </p>
+            </div>
+          </div>
+
+          {pwa?.canInstall && (
+            <AppleButton
+              label="Install App"
+              size="sm"
+              variant="primary"
+              icon={<Download className="w-3.5 h-3.5" />}
+              onClick={() => pwa.promptInstall()}
+            />
+          )}
+        </div>
+      </AppleInsetGroup>
+
+      {/* Collapsible REST API & Aria2 Section */}
+      <AppleInsetGroup title="Developer & Automation">
+        <div>
+          <button
+            type="button"
+            onClick={() => setShowApiDocs((v) => !v)}
+            aria-expanded={showApiDocs}
+            className="apple-focus w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--surface-hover)] transition-colors cursor-pointer"
+          >
+            <div>
+              <p className="text-[14px] font-semibold text-[var(--label-primary)]">
+                REST API & Aria2 JSON-RPC Documentation
+              </p>
+              <p className="text-[12px] text-[var(--label-secondary)]">
+                Endpoints for browser extensions, scripts, and remote queue control
+              </p>
+            </div>
+            {showApiDocs ? (
+              <ChevronDown className="w-4 h-4 text-[var(--label-tertiary)] shrink-0" />
+            ) : (
+              <ChevronRight className="w-4 h-4 text-[var(--label-tertiary)] shrink-0" />
+            )}
+          </button>
+
+          {showApiDocs && (
+            <div className="p-4 border-t border-[var(--separator)]">
+              <ApiDocsView />
+            </div>
+          )}
+        </div>
+      </AppleInsetGroup>
     </div>
   );
 }

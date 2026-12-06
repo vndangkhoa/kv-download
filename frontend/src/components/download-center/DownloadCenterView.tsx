@@ -14,15 +14,13 @@ import {
   updatePerformanceSettings,
 } from '@/lib/api';
 import { detectPlatform, extractUrlsFromText, cn } from '@/lib/utils';
-import { Card } from '@astryxdesign/core/Card';
-import { Button } from '@astryxdesign/core/Button';
-import { TextArea } from '@astryxdesign/core/TextArea';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { Selector } from '@astryxdesign/core/Selector';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
-import { TabList, Tab } from '@astryxdesign/core/TabList';
-import { Badge } from '@astryxdesign/core/Badge';
-import { EmptyState } from '@astryxdesign/core/EmptyState';
+import {
+  AppleBadge,
+  AppleButton,
+  AppleSearchField,
+  AppleSegmentedControl,
+  AppleSelect,
+} from '@/components/ui/ApplePrimitives';
 import {
   Clipboard,
   Download,
@@ -32,7 +30,6 @@ import {
   ListChecks,
   RotateCcw,
   Rows3,
-  Search,
   Sparkles,
   Trash2,
 } from 'lucide-react';
@@ -42,6 +39,8 @@ interface DownloadCenterViewProps {
   onRefresh: () => void;
   onOpenAlbumModal: (url: string) => void;
   onOpenCookies?: () => void;
+  initialUrlsText?: string;
+  onConsumedInitialUrls?: () => void;
 }
 
 type FilterStatus = 'all' | 'active' | TaskStatus;
@@ -55,7 +54,7 @@ const FORMAT_OPTIONS = [
   { label: 'Audio Only (MP3)', value: 'audio' },
 ];
 
-const SORT_OPTIONS = [
+const SORT_OPTIONS: { label: string; value: SortOption }[] = [
   { label: 'Newest First', value: 'newest' },
   { label: 'Oldest First', value: 'oldest' },
   { label: 'By Status', value: 'status' },
@@ -96,7 +95,6 @@ function buildGroupsAndSingles(tasks: DownloadTask[]): {
   const groups: TaskGroup[] = [];
 
   for (const [key, list] of buckets.entries()) {
-    // Only collapse into a group card if there are >= 2 tasks or explicit groupId/playlistTitle
     const hasExplicitGroup = Boolean(list[0]?.groupId || list[0]?.playlistTitle);
     if (list.length === 1 && !hasExplicitGroup) {
       singles.push(list[0]);
@@ -166,6 +164,8 @@ export function DownloadCenterView({
   onRefresh,
   onOpenAlbumModal,
   onOpenCookies,
+  initialUrlsText,
+  onConsumedInitialUrls,
 }: DownloadCenterViewProps) {
   const [urlsText, setUrlsText] = useState('');
   const [format, setFormat] = useState('highest');
@@ -177,6 +177,13 @@ export function DownloadCenterView({
   const [sortBy, setSortBy] = useState<SortOption>('newest');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeRateCap, setActiveRateCap] = useState('');
+
+  useEffect(() => {
+    if (initialUrlsText) {
+      setUrlsText(initialUrlsText);
+      onConsumedInitialUrls?.();
+    }
+  }, [initialUrlsText, onConsumedInitialUrls]);
 
   useEffect(() => {
     const localCap = getSavedRateLimit();
@@ -197,14 +204,11 @@ export function DownloadCenterView({
     try {
       await updatePerformanceSettings({ rateLimit: '' });
     } catch {
-      // Ignore transient network errors; local override already cleared.
+      // Local override already cleared.
     }
   };
 
-  const parsedUrls = useMemo(
-    () => extractUrlsFromText(urlsText),
-    [urlsText]
-  );
+  const parsedUrls = useMemo(() => extractUrlsFromText(urlsText), [urlsText]);
 
   const counts = useMemo(() => {
     let active = 0;
@@ -327,262 +331,225 @@ export function DownloadCenterView({
 
   return (
     <div className="max-w-7xl mx-auto space-y-5">
-      {/* URL Input Composer */}
-      <Card padding={4} elevation="low">
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <h2 className="text-sm font-bold text-[var(--color-text-primary)]">
-                Add Downloads
-              </h2>
-              {parsedUrls.length > 0 && (
-                <Badge
-                  label={
-                    parsedUrls.length > 1
-                      ? `${parsedUrls.length} URLs (auto-grouped)`
-                      : '1 URL ready'
-                  }
-                  variant="purple"
-                />
-              )}
-              {activeRateCap && (
-                <button
-                  type="button"
-                  onClick={handleClearRateCap}
-                  title="Remove speed limit to restore max NAS download speed"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-[var(--color-background-muted)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)] transition-colors"
-                >
-                  <span>Speed cap: {activeRateCap}/s</span>
-                  <span className="text-[var(--color-text-accent)] underline">Set Unlimited</span>
-                </button>
-              )}
-            </div>
-            <span className="text-xs text-[var(--color-text-secondary)]">
-              Supports YouTube channels/playlists, X / Twitter, TikTok, Facebook, AV01, HLS & direct links
-            </span>
-          </div>
-
-          <TextArea
-            label="Media URLs to download"
-            isLabelHidden
-            rows={3}
-            value={urlsText}
-            onChange={(val) => setUrlsText(val)}
-            placeholder="Paste one or more media, playlist, or channel URLs (one per line)..."
-          />
-
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                label="Paste"
-                size="sm"
-                variant="secondary"
-                icon={<Clipboard className="w-3.5 h-3.5" />}
-                onClick={handlePaste}
-              />
-              <Selector
-                label="Download quality"
-                isLabelHidden
-                size="sm"
-                variant="secondary"
-                value={format}
-                onChange={(val) => setFormat(val)}
-                options={FORMAT_OPTIONS}
-              />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 justify-end">
-              {parsedUrls.length >= 1 && (
-                <Button
-                  label="Inspect & Pick Items"
-                  size="sm"
-                  variant="secondary"
-                  icon={<ListChecks className="w-3.5 h-3.5" />}
-                  onClick={() => onOpenAlbumModal(parsedUrls[0])}
-                />
-              )}
-              <Button
+      {/* URL Input Composer Card */}
+      <section className="rounded-[22px] border border-[var(--separator)] bg-[var(--surface-card)] shadow-[var(--shadow-card)] p-4 sm:p-5 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-[16px] font-bold tracking-tight text-[var(--label-primary)]">
+              New Transfer
+            </h2>
+            {parsedUrls.length > 0 && (
+              <AppleBadge
                 label={
                   parsedUrls.length > 1
-                    ? `Download Group (${parsedUrls.length})`
-                    : 'Download'
+                    ? `${parsedUrls.length} URLs (auto-grouped)`
+                    : '1 URL ready'
                 }
-                size="sm"
-                variant="primary"
-                isLoading={isSubmitting}
-                isDisabled={parsedUrls.length === 0}
-                icon={<Download className="w-3.5 h-3.5" />}
-                onClick={handleStartDownload}
+                variant="accent"
               />
-            </div>
+            )}
+            {activeRateCap && (
+              <button
+                type="button"
+                onClick={handleClearRateCap}
+                title="Remove speed limit to restore max NAS download speed"
+                className="apple-focus inline-flex items-center gap-1.5 rounded-full border border-[var(--separator)] bg-[var(--surface-secondary)] px-2.5 py-1 text-[12px] font-medium text-[var(--label-primary)] hover:bg-[var(--surface-pressed)] transition-colors cursor-pointer"
+              >
+                <span>Speed cap: {activeRateCap}/s</span>
+                <span className="text-[var(--accent-text)] font-semibold">Set Unlimited</span>
+              </button>
+            )}
+          </div>
+          <span className="text-[12px] text-[var(--label-tertiary)]">
+            YouTube, X, TikTok, Facebook, AV01, HLS & direct URLs
+          </span>
+        </div>
+
+        <textarea
+          aria-label="Media URLs to download"
+          rows={3}
+          value={urlsText}
+          onChange={(e) => setUrlsText(e.target.value)}
+          placeholder="Paste one or more media, playlist, or channel URLs (one per line)..."
+          className="apple-focus w-full rounded-[14px] bg-[var(--surface-secondary)] border border-[var(--separator)] px-3.5 py-2.5 text-[14px] text-[var(--label-primary)] placeholder:text-[var(--label-tertiary)] resize-y min-h-[84px]"
+        />
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <AppleButton
+              label="Paste"
+              size="sm"
+              variant="secondary"
+              icon={<Clipboard className="w-3.5 h-3.5" />}
+              onClick={handlePaste}
+            />
+            <AppleSelect
+              ariaLabel="Download quality"
+              value={format}
+              onChange={(val) => setFormat(val)}
+              options={FORMAT_OPTIONS}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 justify-end">
+            {parsedUrls.length >= 1 && (
+              <AppleButton
+                label="Inspect & Pick"
+                size="sm"
+                variant="secondary"
+                icon={<ListChecks className="w-3.5 h-3.5" />}
+                onClick={() => onOpenAlbumModal(parsedUrls[0])}
+              />
+            )}
+            <AppleButton
+              label={
+                parsedUrls.length > 1
+                  ? `Download Group (${parsedUrls.length})`
+                  : 'Download'
+              }
+              size="sm"
+              variant="primary"
+              isLoading={isSubmitting}
+              disabled={parsedUrls.length === 0}
+              icon={<Download className="w-3.5 h-3.5" />}
+              onClick={handleStartDownload}
+            />
           </div>
         </div>
-      </Card>
+      </section>
 
-      {/* Queue Controls & Tabs */}
+      {/* Queue Filter & Toolbar */}
       <div className="space-y-3">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="overflow-x-auto scrollbar-none">
-            <TabList
-              value={filterStatus}
-              onChange={(val) => setFilterStatus(val as FilterStatus)}
+          <div className="overflow-x-auto scrollbar-none pb-0.5">
+            <AppleSegmentedControl
+              ariaLabel="Filter transfers by status"
               size="sm"
-              hasDivider
-            >
-              <Tab
-                value="all"
-                label="All"
-                endContent={<Badge label={String(counts.all)} variant="neutral" />}
-              />
-              <Tab
-                value="active"
-                label="Active"
-                endContent={
-                  counts.active > 0 ? (
-                    <Badge label={String(counts.active)} variant="info" />
-                  ) : undefined
-                }
-              />
-              <Tab
-                value="completed"
-                label="Completed"
-                endContent={
-                  counts.completed > 0 ? (
-                    <Badge label={String(counts.completed)} variant="success" />
-                  ) : undefined
-                }
-              />
-              <Tab
-                value="failed"
-                label="Failed"
-                endContent={
-                  counts.failed > 0 ? (
-                    <Badge label={String(counts.failed)} variant="error" />
-                  ) : undefined
-                }
-              />
-            </TabList>
+              value={filterStatus}
+              onChange={(val) => setFilterStatus(val)}
+              options={[
+                { value: 'all', label: 'All', badge: counts.all },
+                { value: 'active', label: 'Active', badge: counts.active || undefined },
+                { value: 'completed', label: 'Done', badge: counts.completed || undefined },
+                { value: 'failed', label: 'Failed', badge: counts.failed || undefined },
+              ]}
+            />
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {counts.failed > 0 && (
-              <Button
-                label="Retry Failed"
-                size="sm"
-                variant="secondary"
-                icon={<RotateCcw className="w-3.5 h-3.5" />}
-                onClick={async () => {
-                  await retryFailedTasks();
-                  onRefresh();
-                }}
-              />
-            )}
-            {counts.completed > 0 && (
-              <Button
-                label="Clear Done"
-                size="sm"
-                variant="secondary"
-                icon={<Trash2 className="w-3.5 h-3.5" />}
-                onClick={async () => {
-                  await clearCompletedTasks();
-                  onRefresh();
-                }}
-              />
-            )}
-          </div>
+          {(counts.failed > 0 || counts.completed > 0) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {counts.failed > 0 && (
+                <AppleButton
+                  label="Retry Failed"
+                  size="sm"
+                  variant="secondary"
+                  icon={<RotateCcw className="w-3.5 h-3.5" />}
+                  onClick={async () => {
+                    await retryFailedTasks();
+                    onRefresh();
+                  }}
+                />
+              )}
+              {counts.completed > 0 && (
+                <AppleButton
+                  label="Clear Done"
+                  size="sm"
+                  variant="secondary"
+                  icon={<Trash2 className="w-3.5 h-3.5" />}
+                  onClick={async () => {
+                    await clearCompletedTasks();
+                    onRefresh();
+                  }}
+                />
+              )}
+            </div>
+          )}
         </div>
 
-        {/* Search, Grouping, Sort, and Density */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
-          <div className="flex-1 max-w-md">
-            <TextInput
-              label="Search queue"
-              isLabelHidden
-              size="sm"
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+          <div className="flex-1 min-w-[220px] lg:max-w-md">
+            <AppleSearchField
+              ariaLabel="Search queue"
               value={searchQuery}
-              onChange={(val) => setSearchQuery(val)}
+              onChange={setSearchQuery}
               placeholder="Search titles, channels, groups, or URLs..."
-              startIcon={Search}
-              hasClear
-              width="100%"
             />
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <SegmentedControl
-              label="Queue grouping"
+            <AppleSegmentedControl
+              ariaLabel="Queue organization"
               size="sm"
               value={orgView}
-              onChange={(val) => setOrgView(val as OrganizationView)}
-            >
-              <SegmentedControlItem
-                value="grouped"
-                label="Grouped"
-                icon={<FolderKanban className="w-3.5 h-3.5" />}
-              />
-              <SegmentedControlItem
-                value="flat"
-                label="All Items"
-                icon={<List className="w-3.5 h-3.5" />}
-              />
-            </SegmentedControl>
+              onChange={(val) => setOrgView(val)}
+              options={[
+                {
+                  value: 'grouped',
+                  label: 'Grouped',
+                  icon: <FolderKanban className="w-3.5 h-3.5" />,
+                },
+                {
+                  value: 'flat',
+                  label: 'All Items',
+                  icon: <List className="w-3.5 h-3.5" />,
+                },
+              ]}
+            />
 
-            <Selector
-              label="Sort downloads"
-              isLabelHidden
-              size="sm"
-              variant="secondary"
+            <AppleSelect
+              ariaLabel="Sort downloads"
               value={sortBy}
-              onChange={(val) => setSortBy(val as SortOption)}
+              onChange={(val) => setSortBy(val)}
               options={SORT_OPTIONS}
             />
 
-            <SegmentedControl
-              label="Card density"
+            <AppleSegmentedControl
+              ariaLabel="Card density"
               size="sm"
               value={viewMode}
-              onChange={(val) => setViewMode(val as ViewMode)}
-            >
-              <SegmentedControlItem
-                value="standard"
-                label="Standard"
-                isLabelHidden
-                icon={<LayoutGrid className="w-3.5 h-3.5" />}
-              />
-              <SegmentedControlItem
-                value="compact"
-                label="Compact"
-                isLabelHidden
-                icon={<Rows3 className="w-3.5 h-3.5" />}
-              />
-              <SegmentedControlItem
-                value="list"
-                label="List"
-                isLabelHidden
-                icon={<List className="w-3.5 h-3.5" />}
-              />
-            </SegmentedControl>
+              onChange={(val) => setViewMode(val)}
+              options={[
+                {
+                  value: 'standard',
+                  label: 'Grid',
+                  hideLabelOnMobile: true,
+                  icon: <LayoutGrid className="w-3.5 h-3.5" />,
+                },
+                {
+                  value: 'compact',
+                  label: 'Compact',
+                  hideLabelOnMobile: true,
+                  icon: <Rows3 className="w-3.5 h-3.5" />,
+                },
+                {
+                  value: 'list',
+                  label: 'List',
+                  hideLabelOnMobile: true,
+                  icon: <List className="w-3.5 h-3.5" />,
+                },
+              ]}
+            />
           </div>
         </div>
       </div>
 
-      {/* Queue Items */}
+      {/* Queue Results */}
       {filteredAndSortedTasks.length === 0 ? (
-        <Card padding={6}>
-          <EmptyState
-            icon={<Sparkles className="w-8 h-8 text-[var(--color-icon-accent)]" />}
-            title={
-              tasks.length === 0
-                ? 'Your download queue is empty'
-                : 'No transfers match the current filter'
-            }
-            description={
-              tasks.length === 0
-                ? 'Paste media links, channel URLs, or browse with the In-App Browser to begin.'
-                : 'Try switching status tabs or clearing your search query.'
-            }
-          />
-        </Card>
+        <div className="rounded-[22px] border border-[var(--separator)] bg-[var(--surface-card)] shadow-[var(--shadow-card)] py-14 px-6 text-center space-y-2.5">
+          <div className="w-12 h-12 rounded-[16px] bg-[var(--accent-soft)] text-[var(--accent-text)] flex items-center justify-center mx-auto">
+            <Sparkles className="w-6 h-6" />
+          </div>
+          <h3 className="text-[16px] font-bold text-[var(--label-primary)]">
+            {tasks.length === 0
+              ? 'Your download queue is empty'
+              : 'No transfers match the current filter'}
+          </h3>
+          <p className="text-[13px] text-[var(--label-secondary)] max-w-md mx-auto">
+            {tasks.length === 0
+              ? 'Paste media links, playlist URLs, or browse with the In-App Browser to begin.'
+              : 'Try switching status filters or clearing your search query.'}
+          </p>
+        </div>
       ) : orgView === 'grouped' ? (
         <div className="space-y-4">
           {groups.map((group) => (
@@ -601,8 +568,8 @@ export function DownloadCenterView({
                 viewMode === 'list'
                   ? 'flex flex-col gap-2'
                   : viewMode === 'compact'
-                    ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5'
-                    : 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5'
+                    ? 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5'
+                    : 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5'
               )}
             >
               {singles.map((task) => (
@@ -623,8 +590,8 @@ export function DownloadCenterView({
             viewMode === 'list'
               ? 'flex flex-col gap-2'
               : viewMode === 'compact'
-                ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5'
-                : 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3.5'
+                ? 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2.5'
+                : 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5'
           )}
         >
           {filteredAndSortedTasks.map((task) => (

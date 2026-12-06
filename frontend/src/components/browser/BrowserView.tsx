@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { SniffedMedia } from '@/types';
+import { FoldPosture } from '@/hooks/useAdaptiveLayout';
 import {
   ChromiumActionPayload,
   enqueueItems,
@@ -15,13 +16,15 @@ import {
   stopChromiumSession,
 } from '@/lib/api';
 import { usePlayer } from '@/context/PlayerContext';
-import { Button } from '@astryxdesign/core/Button';
-import { IconButton } from '@astryxdesign/core/IconButton';
-import { TextInput } from '@astryxdesign/core/TextInput';
-import { Selector } from '@astryxdesign/core/Selector';
-import { TabList, Tab } from '@astryxdesign/core/TabList';
-import { Badge } from '@astryxdesign/core/Badge';
-import { Banner } from '@astryxdesign/core/Banner';
+import {
+  AppleBadge,
+  AppleBanner,
+  AppleButton,
+  AppleIconButton,
+  AppleSegmentedControl,
+  AppleSelect,
+  AppleSheet,
+} from '@/components/ui/ApplePrimitives';
 import {
   ArrowLeft,
   ArrowRight,
@@ -53,6 +56,8 @@ import { cn } from '@/lib/utils';
 interface BrowserViewProps {
   onOpenAlbumModal?: (url: string) => void;
   onQueued?: () => void;
+  foldPosture?: FoldPosture;
+  isMobile?: boolean;
 }
 
 type SniffFilter = 'video' | 'audio' | 'image' | 'all';
@@ -66,12 +71,12 @@ const QUALITY_OPTIONS = [
 ];
 
 const QUICK_BOOKMARKS = [
-  { name: 'Google', url: 'https://www.google.com', desc: 'Search & open any website in Chromium Core' },
-  { name: 'X (Twitter)', url: 'https://x.com', desc: 'Browse posts & download X videos in HD' },
-  { name: 'YouTube', url: 'https://www.youtube.com', desc: 'Browse & download HD/4K videos & shorts' },
-  { name: 'TikTok', url: 'https://www.tiktok.com', desc: 'Browse creator feeds & grab clean videos' },
-  { name: 'AV01 Media', url: 'https://av01.media', desc: 'DNS-resilient proxy & HLS M3U8 streams' },
-  { name: 'Tinhte.vn', url: 'https://tinhte.vn', desc: 'Tech news & embedded videos' },
+  { name: 'Google', url: 'https://www.google.com', desc: 'Search & open any website' },
+  { name: 'X (Twitter)', url: 'https://x.com', desc: 'Browse posts & grab HD videos' },
+  { name: 'YouTube', url: 'https://www.youtube.com', desc: 'HD/4K videos & channels' },
+  { name: 'TikTok', url: 'https://www.tiktok.com', desc: 'Creator feeds & clean clips' },
+  { name: 'AV01 Media', url: 'https://av01.media', desc: 'DNS-resilient proxy & HLS streams' },
+  { name: 'Tinhte.vn', url: 'https://tinhte.vn', desc: 'Tech news & embedded clips' },
   { name: 'SoundCloud', url: 'https://soundcloud.com', desc: 'Audio tracks & albums' },
 ];
 
@@ -97,7 +102,12 @@ function getKeyModifiers(e: React.KeyboardEvent): number {
   return m;
 }
 
-export function BrowserView({ onOpenAlbumModal, onQueued }: BrowserViewProps) {
+export function BrowserView({
+  onOpenAlbumModal,
+  onQueued,
+  foldPosture = 'flat',
+  isMobile = false,
+}: BrowserViewProps) {
   const { playStream } = usePlayer();
 
   const [engineMode, setEngineMode] = useState<EngineMode>('chromium');
@@ -306,9 +316,6 @@ export function BrowserView({ onOpenAlbumModal, onQueued }: BrowserViewProps) {
           handleChromiumEvent(JSON.parse(event.data));
         } catch (_) {}
       };
-      es.onerror = () => {
-        // EventSource automatically retries on transient network hiccups
-      };
     },
     [buildStreamQuery, handleChromiumEvent]
   );
@@ -377,7 +384,6 @@ export function BrowserView({ onOpenAlbumModal, onQueued }: BrowserViewProps) {
     } catch (_) {}
   }, []);
 
-  // Probe Chromium availability on mount without spinning up Chromium
   useEffect(() => {
     let cancelled = false;
     fetchChromiumStatus()
@@ -411,7 +417,6 @@ export function BrowserView({ onOpenAlbumModal, onQueued }: BrowserViewProps) {
     };
   }, [disconnectChromiumStream, ensureChromiumConnected, measureStageSize]);
 
-  // Keep Chromium viewport aligned 1:1 with actual inner stage dimensions
   useEffect(() => {
     if (engineMode !== 'chromium' || !activeUrl || !chromiumRunning) return;
     const el = canvasStageRef.current ?? viewportContainerRef.current;
@@ -444,7 +449,6 @@ export function BrowserView({ onOpenAlbumModal, onQueued }: BrowserViewProps) {
     };
   }, [activeUrl, chromiumRunning, dispatchChromiumAction, engineMode, isMaximized, isSnifferOpen]);
 
-  // Allow Escape to exit maximized browser mode when focus isn't inside page canvas
   useEffect(() => {
     if (!isMaximized) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -467,7 +471,7 @@ export function BrowserView({ onOpenAlbumModal, onQueued }: BrowserViewProps) {
           setIsSnifferOpen(true);
         }
       } catch {
-        // Ignore transient sniff error while page DOM sniffer runs.
+        // Ignore transient sniff errors while page loads.
       } finally {
         setIsSniffing(false);
       }
@@ -629,7 +633,6 @@ export function BrowserView({ onOpenAlbumModal, onQueued }: BrowserViewProps) {
     }
   };
 
-  // Listen to proxy iframe messages for link navigation & live DOM/fetch/XHR media capture
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (engineMode !== 'proxy') return;
@@ -659,11 +662,7 @@ export function BrowserView({ onOpenAlbumModal, onQueued }: BrowserViewProps) {
         const itemUrl = typeof p.url === 'string' ? p.url.trim() : '';
         if (!itemUrl || itemUrl.startsWith('data:') || itemUrl.startsWith('blob:')) return;
         const mediaType: SniffedMedia['type'] =
-          p.mediaType === 'audio'
-            ? 'audio'
-            : p.mediaType === 'image'
-              ? 'image'
-              : 'video';
+          p.mediaType === 'audio' ? 'audio' : p.mediaType === 'image' ? 'image' : 'video';
         mergeSniffedItems([
           {
             id: `dom-${Math.abs(itemUrl.split('').reduce((a: number, c: string) => (a * 31 + c.charCodeAt(0)) | 0, 1))}`,
@@ -734,7 +733,7 @@ export function BrowserView({ onOpenAlbumModal, onQueued }: BrowserViewProps) {
 
   const handleCanvasKeyDown = (e: React.KeyboardEvent<HTMLCanvasElement>) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') {
-      return; // Handled via onPaste so clipboard inserts cleanly
+      return;
     }
     if (
       [' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace', 'Tab', 'Enter'].includes(
@@ -937,262 +936,501 @@ export function BrowserView({ onOpenAlbumModal, onQueued }: BrowserViewProps) {
 
   const engineStatusTitle =
     engineMode === 'chromium'
-      ? `Chromium Core ${chromiumTransport ? `(${chromiumTransport.toUpperCase()})` : ''} · ${chromiumRunning ? 'Active — click canvas to interact · auto-stops when idle' : 'On-demand · launches when navigating'}`
+      ? `Chromium Core ${chromiumTransport ? `(${chromiumTransport.toUpperCase()})` : ''} · ${chromiumRunning ? 'Active — click canvas to interact' : 'On-demand · launches when navigating'}`
       : 'Fast Proxy Mode · DNS-resilient server proxy';
 
-  return (
-    <div
-      className={cn(
-        'flex flex-col gap-1.5 min-h-0',
-        isMaximized
-          ? 'fixed inset-0 z-40 bg-[var(--color-background-body)] p-1.5 sm:p-2'
-          : 'w-full h-full flex-1'
-      )}
-    >
-      {/* Unified Slim Browser Chrome Bar */}
-      <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-background-surface)] px-2 py-1.5 flex items-center gap-1.5 flex-wrap lg:flex-nowrap shrink-0 shadow-xs">
-        <div className="flex items-center gap-0.5 shrink-0">
-          <IconButton
-            label="Back"
+  const renderSnifferBody = () => (
+    <div className="flex flex-col h-full">
+      {/* Sniffer Filter Controls */}
+      <div className="px-3.5 py-2.5 border-b border-[var(--separator)] space-y-2.5 bg-[var(--surface-tertiary)] shrink-0">
+        <div className="overflow-x-auto scrollbar-none">
+          <AppleSegmentedControl
+            ariaLabel="Filter detected media"
             size="sm"
-            variant="ghost"
-            isDisabled={!canGoBack}
-            icon={<ArrowLeft className="w-4 h-4" />}
-            onClick={handleBack}
-          />
-          <IconButton
-            label="Forward"
-            size="sm"
-            variant="ghost"
-            isDisabled={!canGoForward}
-            icon={<ArrowRight className="w-4 h-4" />}
-            onClick={handleForward}
-          />
-          <IconButton
-            label="Reload page"
-            size="sm"
-            variant="ghost"
-            isDisabled={!activeUrl}
-            icon={
-              isLoadingPage ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                <RotateCw className="w-4 h-4" />
-              )
-            }
-            onClick={handleReload}
-          />
-          <IconButton
-            label="Home bookmarks"
-            size="sm"
-            variant="ghost"
-            icon={<Home className="w-4 h-4" />}
-            onClick={handleHome}
+            value={sniffFilter}
+            onChange={(val) => setSniffFilter(val)}
+            options={[
+              {
+                value: 'video',
+                label: 'Videos',
+                badge: counts.video || undefined,
+                icon: <Video className="w-3.5 h-3.5" />,
+              },
+              {
+                value: 'audio',
+                label: 'Audio',
+                badge: counts.audio || undefined,
+                icon: <Music className="w-3.5 h-3.5" />,
+              },
+              {
+                value: 'image',
+                label: 'Images',
+                badge: counts.image || undefined,
+                icon: <ImageIcon className="w-3.5 h-3.5" />,
+              },
+              { value: 'all', label: 'All', badge: counts.all || undefined },
+            ]}
           />
         </div>
 
-        <div className="flex-1 min-w-[200px] flex items-center gap-1.5">
-          <span
-            title={engineStatusTitle}
-            aria-label={engineStatusTitle}
-            className="inline-flex items-center justify-center w-6 h-7 rounded-md bg-[var(--color-background-muted)] border border-[var(--color-border)] shrink-0"
-          >
-            <span
-              className={cn(
-                'w-2 h-2 rounded-full',
-                engineMode === 'proxy'
-                  ? 'bg-[var(--color-accent)]'
-                  : chromiumRunning
-                    ? 'bg-[var(--color-text-success)]'
-                    : 'bg-amber-500'
-              )}
-            />
-          </span>
-          <div className="flex-1 min-w-0">
-            <TextInput
-              label="Web URL or Search"
-              isLabelHidden
-              type="text"
-              size="sm"
-              width="100%"
-              startIcon={Globe}
-              value={urlInput}
-              onChange={(val) => setUrlInput(val)}
-              onEnter={() => navigateTo(urlInput)}
-              enterKeyHint="go"
-              hasClear
-              placeholder="Search Google or enter URL (youtube.com, tiktok.com, av01.media)..."
-            />
-          </div>
-          <Button
-            label="Go"
-            size="sm"
-            variant="primary"
-            isDisabled={!urlInput.trim()}
-            onClick={() => navigateTo(urlInput)}
-          />
-        </div>
-
-        <div className="flex items-center gap-1 shrink-0 flex-wrap">
-          {chromiumAvailable && (
-            <Button
-              label={engineMode === 'chromium' ? 'Chromium' : 'Proxy'}
-              size="sm"
-              variant="secondary"
-              icon={
-                engineMode === 'chromium' ? (
-                  <Chrome className="w-3.5 h-3.5" />
-                ) : (
-                  <Shield className="w-3.5 h-3.5" />
-                )
-              }
-              onClick={() =>
-                handleSwitchEngine(engineMode === 'chromium' ? 'proxy' : 'chromium')
-              }
-            />
-          )}
-
-          {activeUrl && (
-            <Button
-              label="Download"
-              size="sm"
-              variant="primary"
-              isLoading={isEnqueuing}
-              icon={<Download className="w-3.5 h-3.5" />}
-              onClick={handleDownloadCurrentPage}
-            />
-          )}
-
-          <Button
-            label={`Sniffer (${sniffedItems.length})`}
-            size="sm"
-            variant={isSnifferOpen ? 'primary' : 'secondary'}
-            isLoading={isSniffing}
-            icon={<Radar className="w-3.5 h-3.5" />}
-            onClick={() => {
-              const nextOpen = !isSnifferOpen;
-              setIsSnifferOpen(nextOpen);
-              if (nextOpen && engineMode === 'chromium' && activeUrl) {
-                dispatchChromiumAction({ type: 'extract' });
-              }
-            }}
+        <div className="flex items-center justify-between gap-2">
+          <AppleSelect
+            ariaLabel="Sniffer download quality"
+            value={quality}
+            onChange={(val) => setQuality(val)}
+            options={QUALITY_OPTIONS}
           />
 
-          {activeUrl && onOpenAlbumModal && (
-            <IconButton
-              label="Scan page or playlist"
-              tooltip="Scan page / playlist for batch download"
-              size="sm"
-              variant="secondary"
-              icon={<ListChecks className="w-3.5 h-3.5" />}
-              onClick={() => onOpenAlbumModal(activeUrl)}
-            />
-          )}
-
-          {engineMode === 'chromium' && activeUrl && (
-            <IconButton
-              label="Toggle virtual text input for mobile"
-              tooltip="Virtual text input bar"
-              size="sm"
-              variant={showMobileTypeBar ? 'primary' : 'secondary'}
-              icon={<Keyboard className="w-3.5 h-3.5" />}
-              onClick={() => setShowMobileTypeBar((v) => !v)}
-            />
-          )}
-
-          <IconButton
-            label={isMaximized ? 'Restore browser view' : 'Maximize browser view'}
-            tooltip={isMaximized ? 'Restore view (Esc)' : 'Maximize browser view'}
-            size="sm"
-            variant={isMaximized ? 'primary' : 'ghost'}
-            icon={
-              isMaximized ? (
-                <Minimize2 className="w-4 h-4" />
-              ) : (
-                <Maximize2 className="w-4 h-4" />
-              )
-            }
-            onClick={() => setIsMaximized((m) => !m)}
-          />
-
-          {engineMode === 'chromium' && chromiumRunning && (
-            <IconButton
-              label="Stop Chromium engine"
-              tooltip="Stop Chromium to free NAS CPU & RAM"
+          {filteredSniffed.length > 0 && (
+            <AppleButton
+              label={
+                filteredSniffed.every((it) => selectedUrls.has(it.url)) ? 'Clear' : 'Select All'
+              }
               size="sm"
               variant="ghost"
-              icon={<Power className="w-3.5 h-3.5 text-[var(--color-text-error)]" />}
-              onClick={handleStopChromium}
+              onClick={toggleSelectVisible}
             />
           )}
         </div>
       </div>
 
+      {/* Sniffed Media List */}
+      <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+        {filteredSniffed.length === 0 ? (
+          <div className="py-12 px-4 text-center space-y-2">
+            <Film className="w-8 h-8 text-[var(--label-tertiary)] mx-auto opacity-70" />
+            <p className="text-[14px] font-semibold text-[var(--label-primary)]">
+              {isSniffing ? 'Scanning page for streams...' : 'No media detected yet'}
+            </p>
+            <p className="text-[12px] text-[var(--label-secondary)]">
+              Play a video inside the browser or open a media page to capture streams live.
+            </p>
+          </div>
+        ) : (
+          filteredSniffed.map((item, idx) => {
+            const isSelected = selectedUrls.has(item.url);
+            return (
+              <div
+                key={`${item.id}-${idx}`}
+                className={cn(
+                  'rounded-[16px] border p-3 space-y-2.5 transition-colors',
+                  isSelected
+                    ? 'bg-[var(--accent-soft)] border-[var(--accent)]'
+                    : 'bg-[var(--surface-card)] border-[var(--separator)]'
+                )}
+              >
+                <div className="flex items-start gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => toggleSelectItem(item.url)}
+                    aria-label={`Select ${item.title}`}
+                    aria-pressed={isSelected}
+                    className="apple-focus min-w-[44px] min-h-[44px] md:min-w-[26px] md:min-h-[26px] -ml-1.5 md:ml-0 flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <span
+                      className={cn(
+                        'w-5 h-5 rounded-[6px] border flex items-center justify-center',
+                        isSelected
+                          ? 'bg-[var(--accent)] border-[var(--accent)] text-[var(--on-accent)]'
+                          : 'border-[var(--separator-strong)] bg-[var(--surface-secondary)]'
+                      )}
+                    >
+                      {isSelected && <Check className="w-3 h-3" />}
+                    </span>
+                  </button>
+
+                  {item.thumbnail && (
+                    <img
+                      src={item.thumbnail}
+                      alt=""
+                      loading="lazy"
+                      className="w-16 h-10 rounded-[8px] object-cover border border-[var(--separator)] shrink-0 bg-[var(--surface-secondary)]"
+                      onError={(e) => {
+                        (e.currentTarget as HTMLImageElement).style.display = 'none';
+                      }}
+                    />
+                  )}
+
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <p
+                      className="text-[13px] font-semibold text-[var(--label-primary)] line-clamp-2"
+                      title={item.title}
+                    >
+                      {item.title}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-1">
+                      {item.format && (
+                        <AppleBadge label={item.format.toUpperCase()} variant="neutral" />
+                      )}
+                      {item.resolution && <AppleBadge label={item.resolution} variant="accent" />}
+                      {item.duration && (
+                        <span className="text-[11px] font-mono tabular-nums text-[var(--label-secondary)]">
+                          {item.duration}
+                        </span>
+                      )}
+                      {item.isStream && <AppleBadge label="HLS/DASH" variant="info" />}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2">
+                  {(item.type === 'video' || item.type === 'audio') &&
+                    !/youtube\.com\/watch|youtu\.be\//i.test(item.url) && (
+                      <AppleButton
+                        label="Preview"
+                        size="sm"
+                        variant="secondary"
+                        icon={<Play className="w-3 h-3 fill-current" />}
+                        onClick={() =>
+                          playStream(item.url, item.title, {
+                            thumbnail: item.thumbnail,
+                            isAudio: item.type === 'audio',
+                            isHls: Boolean(item.isStream || /\.m3u8(\?|$)/i.test(item.url)),
+                            channel: item.channel || getHostLabel(activeUrl),
+                          })
+                        }
+                      />
+                    )}
+                  <AppleButton
+                    label="Download"
+                    size="sm"
+                    variant="primary"
+                    isLoading={isEnqueuing}
+                    icon={<Download className="w-3 h-3" />}
+                    onClick={() => handleDownloadSingle(item)}
+                  />
+                </div>
+              </div>
+            );
+          })
+        )}
+      </div>
+
+      {selectedUrls.size > 0 && (
+        <div className="p-3 border-t border-[var(--separator)] bg-[var(--surface-card)] shrink-0">
+          <AppleButton
+            label={`Download Selected (${selectedUrls.size})`}
+            size="sm"
+            variant="primary"
+            fullWidth
+            isLoading={isEnqueuing}
+            icon={<Download className="w-3.5 h-3.5" />}
+            onClick={handleDownloadSelectedGroup}
+          />
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div
+      className={cn(
+        'flex flex-col gap-2 min-h-0',
+        isMaximized
+          ? 'fixed inset-0 z-40 bg-[var(--surface-canvas)] p-2 sm:p-3'
+          : 'w-full h-full flex-1'
+      )}
+    >
+      {/* Slim Liquid Glass Browser Toolbar */}
+      <div className="liquid-glass rounded-[18px] px-2.5 py-2 flex flex-col sm:flex-row sm:items-center gap-2 shrink-0">
+        {/* Row 1 (Mobile) / Leading+Address (Desktop): URL Bar + Go */}
+        <div className="flex items-center gap-1.5 flex-1 min-w-0">
+          <div className="hidden sm:flex items-center gap-0.5 shrink-0">
+            <AppleIconButton
+              label="Back"
+              size="sm"
+              variant="ghost"
+              disabled={!canGoBack}
+              icon={<ArrowLeft className="w-4 h-4" />}
+              onClick={handleBack}
+            />
+            <AppleIconButton
+              label="Forward"
+              size="sm"
+              variant="ghost"
+              disabled={!canGoForward}
+              icon={<ArrowRight className="w-4 h-4" />}
+              onClick={handleForward}
+            />
+            <AppleIconButton
+              label="Reload page"
+              size="sm"
+              variant="ghost"
+              disabled={!activeUrl}
+              icon={
+                isLoadingPage ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <RotateCw className="w-4 h-4" />
+                )
+              }
+              onClick={handleReload}
+            />
+            <AppleIconButton
+              label="Home bookmarks"
+              size="sm"
+              variant="ghost"
+              icon={<Home className="w-4 h-4" />}
+              onClick={handleHome}
+            />
+          </div>
+
+          <span
+            title={engineStatusTitle}
+            aria-label={engineStatusTitle}
+            className="inline-flex items-center justify-center w-7 h-7 rounded-[9px] bg-[var(--surface-secondary)] border border-[var(--separator)] shrink-0"
+          >
+            <span
+              className={cn(
+                'w-2.5 h-2.5 rounded-full',
+                engineMode === 'proxy'
+                  ? 'bg-[var(--accent)]'
+                  : chromiumRunning
+                    ? 'bg-[var(--status-success)]'
+                    : 'bg-[var(--status-warning)]'
+              )}
+            />
+          </span>
+
+          <div className="relative flex-1 min-w-0 flex items-center">
+            <Globe
+              className="w-3.5 h-3.5 text-[var(--label-tertiary)] absolute left-3 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              aria-label="Web URL or Search"
+              value={urlInput}
+              onChange={(e) => setUrlInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') navigateTo(urlInput);
+              }}
+              enterKeyHint="go"
+              placeholder="Search Google or enter URL..."
+              className="apple-focus w-full min-h-[44px] md:min-h-[34px] pl-8 pr-8 rounded-[12px] bg-[var(--surface-secondary)] border border-[var(--separator)] text-[13px] text-[var(--label-primary)] placeholder:text-[var(--label-tertiary)]"
+            />
+            {urlInput && (
+              <button
+                type="button"
+                onClick={() => setUrlInput('')}
+                aria-label="Clear URL"
+                className="apple-focus absolute right-1.5 w-7 h-7 rounded-full flex items-center justify-center text-[var(--label-tertiary)] hover:text-[var(--label-primary)] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          <AppleButton
+            label="Go"
+            size="sm"
+            variant="primary"
+            disabled={!urlInput.trim()}
+            onClick={() => navigateTo(urlInput)}
+          />
+        </div>
+
+        {/* Row 2 (Mobile) / Trailing (Desktop): Nav + Engine + Sniffer + Actions */}
+        <div className="flex items-center justify-between sm:justify-end gap-1.5 flex-wrap shrink-0">
+          <div className="flex sm:hidden items-center gap-0.5">
+            <AppleIconButton
+              label="Back"
+              size="sm"
+              variant="ghost"
+              disabled={!canGoBack}
+              icon={<ArrowLeft className="w-4 h-4" />}
+              onClick={handleBack}
+            />
+            <AppleIconButton
+              label="Forward"
+              size="sm"
+              variant="ghost"
+              disabled={!canGoForward}
+              icon={<ArrowRight className="w-4 h-4" />}
+              onClick={handleForward}
+            />
+            <AppleIconButton
+              label="Reload"
+              size="sm"
+              variant="ghost"
+              disabled={!activeUrl}
+              icon={
+                isLoadingPage ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <RotateCw className="w-4 h-4" />
+                )
+              }
+              onClick={handleReload}
+            />
+            <AppleIconButton
+              label="Bookmarks"
+              size="sm"
+              variant="ghost"
+              icon={<Home className="w-4 h-4" />}
+              onClick={handleHome}
+            />
+          </div>
+
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {chromiumAvailable && (
+              <AppleButton
+                label={engineMode === 'chromium' ? 'Chromium' : 'Proxy'}
+                size="sm"
+                variant="secondary"
+                icon={
+                  engineMode === 'chromium' ? (
+                    <Chrome className="w-3.5 h-3.5" />
+                  ) : (
+                    <Shield className="w-3.5 h-3.5" />
+                  )
+                }
+                onClick={() =>
+                  handleSwitchEngine(engineMode === 'chromium' ? 'proxy' : 'chromium')
+                }
+              />
+            )}
+
+            {activeUrl && (
+              <AppleButton
+                label="Download"
+                size="sm"
+                variant="primary"
+                isLoading={isEnqueuing}
+                icon={<Download className="w-3.5 h-3.5" />}
+                onClick={handleDownloadCurrentPage}
+              />
+            )}
+
+            <AppleButton
+              label={`Sniffer (${sniffedItems.length})`}
+              size="sm"
+              variant={isSnifferOpen ? 'tinted' : 'secondary'}
+              isLoading={isSniffing}
+              icon={<Radar className="w-3.5 h-3.5" />}
+              onClick={() => {
+                const nextOpen = !isSnifferOpen;
+                setIsSnifferOpen(nextOpen);
+                if (nextOpen && engineMode === 'chromium' && activeUrl) {
+                  dispatchChromiumAction({ type: 'extract' });
+                }
+              }}
+            />
+
+            {activeUrl && onOpenAlbumModal && (
+              <AppleIconButton
+                label="Scan page or playlist"
+                size="sm"
+                variant="secondary"
+                icon={<ListChecks className="w-4 h-4" />}
+                onClick={() => onOpenAlbumModal(activeUrl)}
+              />
+            )}
+
+            {engineMode === 'chromium' && activeUrl && (
+              <AppleIconButton
+                label="Toggle mobile keyboard input"
+                size="sm"
+                variant={showMobileTypeBar ? 'primary' : 'secondary'}
+                icon={<Keyboard className="w-4 h-4" />}
+                onClick={() => setShowMobileTypeBar((v) => !v)}
+              />
+            )}
+
+            <AppleIconButton
+              label={isMaximized ? 'Restore view' : 'Maximize view'}
+              size="sm"
+              variant={isMaximized ? 'primary' : 'ghost'}
+              icon={isMaximized ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+              onClick={() => setIsMaximized((m) => !m)}
+            />
+
+            {engineMode === 'chromium' && chromiumRunning && (
+              <AppleIconButton
+                label="Stop Chromium engine"
+                size="sm"
+                variant="ghost"
+                icon={<Power className="w-4 h-4 text-[var(--status-danger)]" />}
+                onClick={handleStopChromium}
+              />
+            )}
+          </div>
+        </div>
+      </div>
+
       {statusNotice && (
-        <Banner
+        <AppleBanner
           status="info"
           title={statusNotice}
-          isDismissable
           onDismiss={() => setStatusNotice(null)}
         />
       )}
 
-      {/* Workspace Split: Edge-to-Edge Viewport + Collapsible Sniffer Panel */}
-      <div className="flex-1 min-h-0 flex gap-2 relative overflow-hidden">
+      {/* Workspace Split: Viewport + Tablet/Desktop/Foldable Split Sniffer */}
+      <div
+        className={cn(
+          'flex-1 min-h-0 flex gap-2.5 relative overflow-hidden',
+          foldPosture === 'book' && isSnifferOpen && 'fold-book-container'
+        )}
+      >
         <div
           ref={viewportContainerRef}
-          className="flex-1 min-w-0 min-h-0 rounded-xl border border-[var(--color-border)] bg-[var(--color-background-surface)] overflow-hidden flex flex-col"
+          className={cn(
+            'flex-1 min-w-0 min-h-0 rounded-[22px] border border-[var(--separator)] bg-[var(--surface-card)] shadow-[var(--shadow-card)] overflow-hidden flex flex-col',
+            foldPosture === 'book' && isSnifferOpen && 'fold-book-pane-leading'
+          )}
         >
           {!activeUrl ? (
-            <div className="flex-1 overflow-y-auto p-6 flex flex-col items-center justify-center">
-              <div className="max-w-2xl w-full space-y-6">
+            <div className="flex-1 overflow-y-auto p-5 sm:p-8 flex flex-col items-center">
+              <div className="max-w-2xl w-full space-y-6 my-auto">
                 <div className="text-center space-y-2">
-                  <div className="w-12 h-12 rounded-2xl bg-[var(--color-accent-muted)] text-[var(--color-icon-accent)] flex items-center justify-center mx-auto">
+                  <div className="w-14 h-14 rounded-[18px] bg-[var(--accent-soft)] text-[var(--accent-text)] flex items-center justify-center mx-auto">
                     {chromiumAvailable ? (
-                      <Chrome className="w-6 h-6" />
+                      <Chrome className="w-7 h-7" />
                     ) : (
-                      <Compass className="w-6 h-6" />
+                      <Compass className="w-7 h-7" />
                     )}
                   </div>
-                  <h2 className="text-lg font-bold text-[var(--color-text-primary)]">
+                  <h2 className="text-[20px] font-bold tracking-tight text-[var(--label-primary)]">
                     {chromiumAvailable
-                      ? 'Embedded Chromium Core Browser'
+                      ? 'Embedded Chromium Browser'
                       : 'DNS-Resilient In-App Browser'}
                   </h2>
-                  <p className="text-sm text-[var(--color-text-secondary)]">
+                  <p className="text-[14px] text-[var(--label-secondary)] leading-relaxed max-w-lg mx-auto">
                     {chromiumAvailable
-                      ? 'On-demand headless Chromium 142 with live interactive 1:1 viewport rendering & network stream capture. Surf Google, YouTube, TikTok & AV01 directly, or tap Download anytime.'
-                      : 'Browse pages through the built-in Cloudflare/Google DoH fallback proxy, capture HLS/MP4/MPD video streams live, preview in-app, or batch-download into groups.'}
+                      ? 'Interactive 1:1 viewport streaming with live network stream capture. Open a site or tap Download anytime.'
+                      : 'Browse via DoH fallback proxy, capture HLS/MP4 streams live, preview in Theater mode, or batch-queue.'}
                   </p>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                {/* Apple Safari Favorites Grid (even 2-col on mobile/foldable, 3-col on desktop) */}
+                <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   {QUICK_BOOKMARKS.map((site) => (
                     <button
                       key={site.url}
                       type="button"
                       onClick={() => navigateTo(site.url)}
-                      className="p-3.5 rounded-xl border border-[var(--color-border)] bg-[var(--color-background-card)] hover:border-[var(--color-accent)] hover:bg-[var(--color-accent-muted)] text-left transition-colors space-y-1"
+                      className="apple-focus p-3.5 rounded-[18px] border border-[var(--separator)] bg-[var(--surface-tertiary)] hover:border-[var(--accent)] hover:bg-[var(--accent-soft)] text-left transition-colors space-y-1 cursor-pointer min-h-[84px]"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-semibold text-[var(--color-text-primary)]">
+                        <span className="text-[14px] font-semibold text-[var(--label-primary)] truncate">
                           {site.name}
                         </span>
-                        <ExternalLink className="w-3.5 h-3.5 text-[var(--color-icon-secondary)]" />
+                        <ExternalLink className="w-3.5 h-3.5 text-[var(--label-tertiary)] shrink-0" />
                       </div>
-                      <p className="text-xs text-[var(--color-text-secondary)] line-clamp-1">
+                      <p className="text-[12px] text-[var(--label-secondary)] line-clamp-1">
                         {site.desc}
                       </p>
-                      <p className="text-[11px] font-mono text-[var(--color-text-accent)] truncate">
-                        {site.url}
+                      <p className="text-[11px] font-mono text-[var(--accent-text)] truncate">
+                        {site.url.replace(/^https?:\/\//, '')}
                       </p>
                     </button>
                   ))}
                 </div>
 
                 {chromiumAvailable && (
-                  <p className="text-center text-xs text-[var(--color-text-secondary)]">
-                    Low-CPU mode active · Chromium stays off at 0% idle until you open a site and shuts down automatically when idle.
+                  <p className="text-center text-[12px] text-[var(--label-tertiary)]">
+                    Low-CPU mode active · Chromium stays idle at 0% until you open a site and sleeps automatically.
                   </p>
                 )}
               </div>
@@ -1201,7 +1439,7 @@ export function BrowserView({ onOpenAlbumModal, onQueued }: BrowserViewProps) {
             <div className="relative flex-1 min-h-0 w-full h-full flex flex-col overflow-hidden">
               <div
                 ref={canvasStageRef}
-                className="relative flex-1 min-h-0 w-full h-full bg-[var(--color-background-surface)] overflow-hidden"
+                className="relative flex-1 min-h-0 w-full h-full bg-[var(--surface-card)] overflow-hidden"
               >
                 <canvas
                   ref={canvasRef}
@@ -1220,10 +1458,10 @@ export function BrowserView({ onOpenAlbumModal, onQueued }: BrowserViewProps) {
                   onTouchMove={handleCanvasTouchMove}
                   onTouchEnd={handleCanvasTouchEnd}
                   onContextMenu={(e) => e.preventDefault()}
-                  className="block w-full h-full outline-none cursor-default focus:ring-1 focus:ring-inset focus:ring-[var(--color-accent)]"
+                  className="block w-full h-full outline-none cursor-default focus:ring-2 focus:ring-inset focus:ring-[var(--accent)]"
                 />
                 {isLoadingPage && (
-                  <div className="absolute top-2.5 right-2.5 px-2.5 py-1 rounded-full bg-black/75 text-white text-xs flex items-center gap-1.5 pointer-events-none">
+                  <div className="liquid-glass-clear absolute top-3 right-3 px-3 py-1.5 rounded-full text-[12px] font-medium flex items-center gap-1.5 pointer-events-none">
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     Rendering...
                   </div>
@@ -1231,16 +1469,15 @@ export function BrowserView({ onOpenAlbumModal, onQueued }: BrowserViewProps) {
               </div>
 
               {showMobileTypeBar && (
-                <div className="px-3 py-2 border-t border-[var(--color-border)] bg-[var(--color-background-surface)] flex items-center gap-2 shrink-0">
-                  <div className="flex-1 min-w-0">
-                    <TextInput
-                      label="Send text to page"
-                      isLabelHidden
-                      size="sm"
-                      width="100%"
-                      value={mobileTypeInput}
-                      onChange={(v) => setMobileTypeInput(v)}
-                      onEnter={async () => {
+                <div className="px-3 py-2 border-t border-[var(--separator)] bg-[var(--surface-card)] flex items-center gap-2 shrink-0">
+                  <input
+                    type="text"
+                    aria-label="Send text to page"
+                    value={mobileTypeInput}
+                    onChange={(e) => setMobileTypeInput(e.target.value)}
+                    onKeyDown={async (e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
                         if (mobileTypeInput) {
                           await dispatchChromiumAction({ type: 'text', text: mobileTypeInput });
                           setMobileTypeInput('');
@@ -1251,11 +1488,12 @@ export function BrowserView({ onOpenAlbumModal, onQueued }: BrowserViewProps) {
                           code: 'Enter',
                           keyCode: 13,
                         });
-                      }}
-                      placeholder="Type or paste text into focused page input..."
-                    />
-                  </div>
-                  <Button
+                      }
+                    }}
+                    placeholder="Type or paste text into focused input..."
+                    className="apple-focus flex-1 min-w-0 min-h-[44px] md:min-h-[34px] px-3 rounded-[10px] bg-[var(--surface-secondary)] border border-[var(--separator)] text-[13px] text-[var(--label-primary)]"
+                  />
+                  <AppleButton
                     label="Send"
                     size="sm"
                     variant="primary"
@@ -1265,7 +1503,7 @@ export function BrowserView({ onOpenAlbumModal, onQueued }: BrowserViewProps) {
                       setMobileTypeInput('');
                     }}
                   />
-                  <Button
+                  <AppleButton
                     label="Enter"
                     size="sm"
                     variant="secondary"
@@ -1282,7 +1520,7 @@ export function BrowserView({ onOpenAlbumModal, onQueued }: BrowserViewProps) {
               )}
             </div>
           ) : (
-            <div className="relative flex-1 w-full h-full bg-[var(--color-background-surface)]">
+            <div className="relative flex-1 w-full h-full bg-[var(--surface-card)]">
               <iframe
                 key={`${activeUrl}-${reloadNonce}`}
                 src={`/api/browser/proxy?url=${encodeURIComponent(activeUrl)}`}
@@ -1295,24 +1533,29 @@ export function BrowserView({ onOpenAlbumModal, onQueued }: BrowserViewProps) {
           )}
         </div>
 
-        {/* Live Sniffer Drawer */}
-        {isSnifferOpen && (
+        {/* Tablet / Foldable / Desktop Side-by-Side Live Sniffer Pane */}
+        {isSnifferOpen && !isMobile && (
           <aside
             aria-label="Live Media Sniffer"
-            className="w-full sm:w-[380px] lg:w-[420px] shrink-0 rounded-xl border border-[var(--color-border)] bg-[var(--color-background-card)] flex flex-col overflow-hidden absolute sm:static inset-0 z-20 shadow-lg sm:shadow-none"
+            className={cn(
+              'shrink-0 rounded-[22px] border border-[var(--separator)] bg-[var(--surface-card)] shadow-[var(--shadow-card)] flex flex-col overflow-hidden',
+              foldPosture === 'book'
+                ? 'fold-book-pane-trailing'
+                : 'w-[340px] lg:w-[390px]'
+            )}
           >
-            <div className="px-3.5 py-2.5 border-b border-[var(--color-border)] bg-[var(--color-background-surface)] flex items-center justify-between gap-2">
+            <div className="px-4 py-3 border-b border-[var(--separator)] flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2">
-                <Radar className="w-4 h-4 text-[var(--color-icon-accent)]" />
-                <span className="text-sm font-bold text-[var(--color-text-primary)]">
+                <Radar className="w-4 h-4 text-[var(--accent-text)]" />
+                <span className="text-[14px] font-bold text-[var(--label-primary)]">
                   Live Sniffer
                 </span>
-                <Badge label={`${sniffedItems.length}`} variant="purple" />
+                <AppleBadge label={`${sniffedItems.length}`} variant="accent" />
               </div>
 
               <div className="flex items-center gap-1">
                 {activeUrl && (
-                  <IconButton
+                  <AppleIconButton
                     label="Re-scan current page"
                     size="sm"
                     variant="ghost"
@@ -1326,7 +1569,7 @@ export function BrowserView({ onOpenAlbumModal, onQueued }: BrowserViewProps) {
                     }}
                   />
                 )}
-                <IconButton
+                <AppleIconButton
                   label="Close sniffer"
                   size="sm"
                   variant="ghost"
@@ -1336,186 +1579,44 @@ export function BrowserView({ onOpenAlbumModal, onQueued }: BrowserViewProps) {
               </div>
             </div>
 
-            {/* Sniffer Controls */}
-            <div className="px-3 py-2 border-b border-[var(--color-border)] space-y-2 bg-[var(--color-background-muted)]">
-              <div className="overflow-x-auto scrollbar-none">
-                <TabList
-                  value={sniffFilter}
-                  onChange={(val) => setSniffFilter(val as SniffFilter)}
-                  size="sm"
-                >
-                  <Tab
-                    value="video"
-                    label={`Videos (${counts.video})`}
-                    icon={<Video className="w-3.5 h-3.5" />}
-                  />
-                  <Tab
-                    value="audio"
-                    label={`Audio (${counts.audio})`}
-                    icon={<Music className="w-3.5 h-3.5" />}
-                  />
-                  <Tab
-                    value="image"
-                    label={`Images (${counts.image})`}
-                    icon={<ImageIcon className="w-3.5 h-3.5" />}
-                  />
-                  <Tab value="all" label={`All (${counts.all})`} />
-                </TabList>
-              </div>
-
-              <div className="flex items-center justify-between gap-2">
-                <Selector
-                  label="Sniffer quality"
-                  isLabelHidden
-                  size="sm"
-                  variant="secondary"
-                  value={quality}
-                  onChange={(val) => setQuality(val)}
-                  options={QUALITY_OPTIONS}
-                />
-
-                {filteredSniffed.length > 0 && (
-                  <Button
-                    label={
-                      filteredSniffed.every((it) => selectedUrls.has(it.url))
-                        ? 'Clear'
-                        : 'Select All'
-                    }
-                    size="sm"
-                    variant="ghost"
-                    onClick={toggleSelectVisible}
-                  />
-                )}
-              </div>
-            </div>
-
-            {/* Sniffed Media List */}
-            <div className="flex-1 overflow-y-auto p-3 space-y-2">
-              {filteredSniffed.length === 0 ? (
-                <div className="py-12 px-4 text-center space-y-2">
-                  <Film className="w-8 h-8 text-[var(--color-icon-secondary)] mx-auto opacity-60" />
-                  <p className="text-sm font-semibold text-[var(--color-text-primary)]">
-                    {isSniffing ? 'Scanning page for streams...' : 'No media detected in this tab'}
-                  </p>
-                  <p className="text-xs text-[var(--color-text-secondary)]">
-                    Play a video inside the browser, open a YouTube/TikTok/AV01 video page, or tap
-                    Detect Streams.
-                  </p>
-                </div>
-              ) : (
-                filteredSniffed.map((item, idx) => {
-                  const isSelected = selectedUrls.has(item.url);
-                  return (
-                    <div
-                      key={`${item.id}-${idx}`}
-                      className={cn(
-                        'rounded-lg border p-2.5 space-y-2 transition-colors',
-                        isSelected
-                          ? 'bg-[var(--color-accent-muted)] border-[var(--color-accent)]'
-                          : 'bg-[var(--color-background-surface)] border-[var(--color-border)]'
-                      )}
-                    >
-                      <div className="flex items-start gap-2.5">
-                        <button
-                          type="button"
-                          onClick={() => toggleSelectItem(item.url)}
-                          aria-label={`Select ${item.title}`}
-                          className={cn(
-                            'mt-0.5 w-4 h-4 rounded border flex items-center justify-center shrink-0',
-                            isSelected
-                              ? 'bg-[var(--color-accent)] border-[var(--color-accent)] text-[var(--color-on-accent)]'
-                              : 'border-[var(--color-border-emphasized)] bg-[var(--color-background-card)]'
-                          )}
-                        >
-                          {isSelected && <Check className="w-3 h-3" />}
-                        </button>
-
-                        {item.thumbnail && (
-                          <img
-                            src={item.thumbnail}
-                            alt=""
-                            loading="lazy"
-                            className="w-16 h-10 rounded object-cover border border-[var(--color-border)] shrink-0 bg-[var(--color-background-muted)]"
-                            onError={(e) => {
-                              (e.currentTarget as HTMLImageElement).style.display = 'none';
-                            }}
-                          />
-                        )}
-
-                        <div className="flex-1 min-w-0 space-y-1">
-                          <p
-                            className="text-xs font-semibold text-[var(--color-text-primary)] line-clamp-2"
-                            title={item.title}
-                          >
-                            {item.title}
-                          </p>
-                          <div className="flex flex-wrap items-center gap-1">
-                            {item.format && (
-                              <Badge label={item.format.toUpperCase()} variant="neutral" />
-                            )}
-                            {item.resolution && (
-                              <Badge label={item.resolution} variant="purple" />
-                            )}
-                            {item.duration && (
-                              <span className="text-[11px] font-mono tabular-nums text-[var(--color-text-secondary)]">
-                                {item.duration}
-                              </span>
-                            )}
-                            {item.isStream && <Badge label="HLS/DASH" variant="info" />}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-end gap-1.5">
-                        {(item.type === 'video' || item.type === 'audio') &&
-                          !/youtube\.com\/watch|youtu\.be\//i.test(item.url) && (
-                            <Button
-                              label="Preview"
-                              size="sm"
-                              variant="secondary"
-                              icon={<Play className="w-3 h-3 fill-current" />}
-                              onClick={() =>
-                                playStream(item.url, item.title, {
-                                  thumbnail: item.thumbnail,
-                                  isAudio: item.type === 'audio',
-                                  isHls: Boolean(item.isStream || /\.m3u8(\?|$)/i.test(item.url)),
-                                  channel: item.channel || getHostLabel(activeUrl),
-                                })
-                              }
-                            />
-                          )}
-                        <Button
-                          label="Download"
-                          size="sm"
-                          variant="primary"
-                          isLoading={isEnqueuing}
-                          icon={<Download className="w-3 h-3" />}
-                          onClick={() => handleDownloadSingle(item)}
-                        />
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
-            {/* Batch Download Selected Footer */}
-            {selectedUrls.size > 0 && (
-              <div className="p-3 border-t border-[var(--color-border)] bg-[var(--color-background-surface)]">
-                <Button
-                  label={`Download Selected as Group (${selectedUrls.size})`}
-                  size="sm"
-                  variant="primary"
-                  width="100%"
-                  isLoading={isEnqueuing}
-                  icon={<Download className="w-3.5 h-3.5" />}
-                  onClick={handleDownloadSelectedGroup}
-                />
-              </div>
-            )}
+            <div className="flex-1 min-h-0 overflow-hidden">{renderSnifferBody()}</div>
           </aside>
         )}
       </div>
+
+      {/* Mobile Bottom Sheet Sniffer */}
+      {isMobile && (
+        <AppleSheet
+          isOpen={isSnifferOpen}
+          onClose={() => setIsSnifferOpen(false)}
+          title="Live Media Sniffer"
+          subtitle={`${sniffedItems.length} stream(s) captured`}
+          leadingIcon={
+            <div className="w-9 h-9 rounded-[11px] bg-[var(--accent-soft)] flex items-center justify-center text-[var(--accent-text)]">
+              <Radar className="w-4 h-4" />
+            </div>
+          }
+          trailingHeader={
+            activeUrl ? (
+              <AppleIconButton
+                label="Re-scan page"
+                size="sm"
+                variant="secondary"
+                isLoading={isSniffing}
+                icon={<RotateCw className="w-3.5 h-3.5" />}
+                onClick={() => {
+                  if (engineMode === 'chromium') {
+                    dispatchChromiumAction({ type: 'extract' });
+                  }
+                  runServerSniff(activeUrl);
+                }}
+              />
+            ) : undefined
+          }
+        >
+          {renderSnifferBody()}
+        </AppleSheet>
+      )}
     </div>
   );
 }

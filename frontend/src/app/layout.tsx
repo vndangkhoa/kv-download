@@ -4,17 +4,37 @@ import './globals.css';
 import { PlayerProvider } from '@/context/PlayerContext';
 
 export const metadata: Metadata = {
-  title: 'KV Download — High Speed Media Downloader',
-  description: 'Next-generation dark-studio multi-platform media downloader, stream sniffer and gallery player.',
+  title: 'KV Download — Personal Media Studio',
+  description:
+    'Self-hosted high-speed media downloader, live stream sniffer, and organized library player.',
   manifest: '/manifest.json',
+  applicationName: 'KV Download',
+  appleWebApp: {
+    capable: true,
+    title: 'KV Download',
+    statusBarStyle: 'black-translucent',
+  },
+  icons: {
+    icon: [
+      { url: '/favicon.ico', sizes: 'any' },
+      { url: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' },
+    ],
+    apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
+  },
 };
 
 export const viewport: Viewport = {
-  themeColor: '#6d28d9',
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: '#F2F2F7' },
+    { media: '(prefers-color-scheme: dark)', color: '#000000' },
+  ],
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
 };
+
+const THEME_INIT_SCRIPT = `(function(){try{var m=localStorage.getItem('kv_theme_mode')||'system';var d=m==='dark'||(m==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches);var r=document.documentElement;r.classList.remove('dark','light');r.classList.add(d?'dark':'light');r.setAttribute('data-theme',d?'dark':'light');r.style.colorScheme=d?'dark':'light';}catch(e){}})();`;
 
 export default function RootLayout({
   children,
@@ -25,17 +45,11 @@ export default function RootLayout({
     <html lang="en" className="dark" data-theme="dark" suppressHydrationWarning>
       <head>
         <meta name="color-scheme" content="light dark" />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap"
-          rel="stylesheet"
-        />
+        <meta name="theme-color" content="#000000" />
+        <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="antialiased selection:bg-violet-500/25 selection:text-inherit min-h-screen">
-        <PlayerProvider>
-          {children}
-        </PlayerProvider>
+      <body className="antialiased selection:bg-[var(--accent-soft)] selection:text-[var(--label-primary)] min-h-screen">
+        <PlayerProvider>{children}</PlayerProvider>
       </body>
     </html>
   );

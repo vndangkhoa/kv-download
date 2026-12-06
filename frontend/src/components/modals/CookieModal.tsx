@@ -1,10 +1,11 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Dialog, DialogHeader } from '@astryxdesign/core/Dialog';
-import { Button } from '@astryxdesign/core/Button';
-import { TextArea } from '@astryxdesign/core/TextArea';
-import { Banner } from '@astryxdesign/core/Banner';
+import {
+  AppleBanner,
+  AppleButton,
+  AppleSheet,
+} from '@/components/ui/ApplePrimitives';
 import { getSavedCookies, setSavedCookies } from '@/lib/api';
 import { Save, Trash2, Check, Cookie } from 'lucide-react';
 
@@ -40,72 +41,70 @@ export function CookieModal({ isOpen, onOpenChange }: CookieModalProps) {
   };
 
   return (
-    <Dialog
+    <AppleSheet
       isOpen={isOpen}
-      onOpenChange={onOpenChange}
-      width={600}
-      maxHeight="82dvh"
-      purpose="form"
-    >
-      <div className="flex flex-col">
-        <DialogHeader
-          title="Cookie Manager"
-          subtitle="Netscape cookies.txt for age-gated or member-only downloads"
-          onOpenChange={onOpenChange}
-          startContent={
-            <div className="w-8 h-8 rounded-lg bg-[var(--color-warning-muted)] flex items-center justify-center text-[var(--color-text-warning)]">
-              <Cookie className="w-4 h-4" />
-            </div>
-          }
-        />
-
-        <div className="p-4 space-y-3">
-          <Banner
-            status="info"
-            title="Stored locally in this browser"
-            description="Your cookies are sent directly with download and channel scan requests, and can be cleared at any time."
-          />
-
-          <TextArea
-            label="Netscape cookies.txt content"
-            value={cookieText}
-            onChange={(val) => setCookieText(val)}
-            rows={9}
-            placeholder="# Netscape HTTP Cookie File&#10;.youtube.com&#9;TRUE&#9;/&#9;TRUE&#9;1799999999&#9;SID&#9;..."
-          />
+      onClose={() => onOpenChange(false)}
+      title="Cookie Manager"
+      subtitle="Netscape cookies.txt for age-gated or member-only downloads"
+      maxWidthClass="max-w-xl"
+      leadingIcon={
+        <div className="w-9 h-9 rounded-[11px] bg-[var(--status-warning-soft)] flex items-center justify-center text-[var(--status-warning)]">
+          <Cookie className="w-4 h-4" />
         </div>
-
-        <div className="px-4 py-3 border-t border-[var(--color-border)] bg-[var(--color-background-surface)] flex items-center justify-between gap-2">
-          <Button
-            label="Clear Saved Cookies"
+      }
+      footer={
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <AppleButton
+            label="Clear Cookies"
             variant="ghost"
             size="sm"
             icon={<Trash2 className="w-3.5 h-3.5" />}
             onClick={handleClear}
           />
           <div className="flex items-center gap-2">
-            <Button
+            <AppleButton
               label="Cancel"
               variant="secondary"
               size="sm"
               onClick={() => onOpenChange(false)}
             />
-            <Button
+            <AppleButton
               label={savedFeedback ? 'Saved' : 'Save Cookies'}
               variant="primary"
               size="sm"
               icon={
-                savedFeedback ? (
-                  <Check className="w-3.5 h-3.5" />
-                ) : (
-                  <Save className="w-3.5 h-3.5" />
-                )
+                savedFeedback ? <Check className="w-3.5 h-3.5" /> : <Save className="w-3.5 h-3.5" />
               }
               onClick={handleSave}
             />
           </div>
         </div>
+      }
+    >
+      <div className="p-4 sm:p-5 space-y-3.5">
+        <AppleBanner
+          status="info"
+          title="Stored locally in this browser"
+          description="Your cookies are sent directly with download and channel scan requests, and can be cleared at any time."
+        />
+
+        <div className="space-y-1.5">
+          <label
+            htmlFor="cookies-textarea"
+            className="text-[13px] font-semibold text-[var(--label-primary)]"
+          >
+            Netscape cookies.txt content
+          </label>
+          <textarea
+            id="cookies-textarea"
+            value={cookieText}
+            onChange={(e) => setCookieText(e.target.value)}
+            rows={9}
+            placeholder="# Netscape HTTP Cookie File&#10;.youtube.com&#9;TRUE&#9;/&#9;TRUE&#9;1799999999&#9;SID&#9;..."
+            className="apple-focus w-full rounded-[14px] bg-[var(--surface-secondary)] border border-[var(--separator)] p-3 text-[12px] font-mono text-[var(--label-primary)] placeholder:text-[var(--label-tertiary)] resize-y"
+          />
+        </div>
       </div>
-    </Dialog>
+    </AppleSheet>
   );
 }

@@ -2,9 +2,18 @@
 
 import React from 'react';
 import { ActiveTab } from '@/types';
-import { Download, Compass, Film, Settings, Zap } from 'lucide-react';
-import { Badge } from '@astryxdesign/core/Badge';
-import { StatusDot } from '@astryxdesign/core/StatusDot';
+import { NavMode } from '@/hooks/useAdaptiveLayout';
+import {
+  Download,
+  Compass,
+  Film,
+  Settings,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Wifi,
+  WifiOff,
+  Zap,
+} from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface SidebarProps {
@@ -13,17 +22,21 @@ interface SidebarProps {
   totalTasks: number;
   isConnected: boolean;
   ytdlpVersion?: string;
+  navMode: NavMode;
+  isCollapsed: boolean;
+  onToggleCollapse: () => void;
 }
 
-const navItems: {
+const NAV_ITEMS: {
   id: ActiveTab;
   label: string;
+  shortLabel: string;
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
-  { id: 'download-center', label: 'Download Center', icon: Download },
-  { id: 'browser', label: 'In-App Browser', icon: Compass },
-  { id: 'history', label: 'Media Gallery', icon: Film },
-  { id: 'settings', label: 'Settings', icon: Settings },
+  { id: 'download-center', label: 'Download Queue', shortLabel: 'Queue', icon: Download },
+  { id: 'browser', label: 'In-App Browser', shortLabel: 'Browser', icon: Compass },
+  { id: 'history', label: 'Media Gallery', shortLabel: 'Gallery', icon: Film },
+  { id: 'settings', label: 'Settings', shortLabel: 'Settings', icon: Settings },
 ];
 
 export function Sidebar({
@@ -32,101 +45,165 @@ export function Sidebar({
   totalTasks,
   isConnected,
   ytdlpVersion,
+  navMode,
+  isCollapsed,
+  onToggleCollapse,
 }: SidebarProps) {
+  if (navMode === 'bottom-bar') return null;
+
+  const compactRail = navMode === 'rail' || isCollapsed;
+
   return (
-    <aside className="hidden md:flex flex-col w-[240px] shrink-0 h-screen border-r border-[var(--color-border)] bg-[var(--color-background-surface)] select-none">
-      {/* Brand Header */}
-      <div className="flex items-center gap-3 px-4 py-4 border-b border-[var(--color-border)]">
-        <div className="w-9 h-9 rounded-xl bg-[var(--color-accent)] flex items-center justify-center shrink-0">
-          <Zap className="w-4.5 h-4.5 text-[var(--color-on-accent)] fill-current" />
-        </div>
-        <div className="flex flex-col min-w-0">
-          <div className="flex items-center gap-1.5">
-            <span className="font-bold text-base tracking-tight text-[var(--color-text-primary)] truncate">
-              KV Download
-            </span>
-            <Badge label="Astryx" variant="purple" />
-          </div>
-          <span className="text-[11px] font-medium text-[var(--color-text-secondary)] truncate">
-            Studio Media Engine
-          </span>
-        </div>
-      </div>
-
-      {/* Navigation Links */}
-      <nav aria-label="Primary" className="flex-1 px-2.5 py-3 space-y-1 overflow-y-auto">
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setActiveTab(item.id)}
-              aria-current={isActive ? 'page' : undefined}
-              className={cn(
-                'w-full flex items-center justify-between px-3 py-2.5 rounded-lg text-[13px] font-medium transition-colors text-left',
-                isActive
-                  ? 'bg-[var(--color-accent-muted)] text-[var(--color-text-accent)] font-semibold'
-                  : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-overlay-hover)]'
-              )}
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Icon
-                  className={cn(
-                    'w-4 h-4 shrink-0',
-                    isActive
-                      ? 'text-[var(--color-icon-accent)]'
-                      : 'text-[var(--color-icon-secondary)]'
-                  )}
-                />
-                <span className="truncate">{item.label}</span>
+    <aside
+      aria-label="Primary Sidebar"
+      className={cn(
+        'shrink-0 h-dvh p-2.5 pr-0 z-30 select-none transition-[width] duration-200',
+        compactRail ? 'w-[78px]' : 'w-[252px]'
+      )}
+    >
+      <div className="liquid-glass h-full rounded-[22px] flex flex-col overflow-hidden">
+        {/* Brand Header + Collapse Toggle */}
+        <div
+          className={cn(
+            'flex items-center border-b border-[var(--separator)] shrink-0',
+            compactRail ? 'flex-col gap-2 py-3 px-2' : 'justify-between gap-2 px-3.5 py-3.5'
+          )}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-9 h-9 rounded-[11px] bg-[var(--accent)] flex items-center justify-center shrink-0 shadow-sm">
+              <Zap className="w-4 h-4 text-[var(--on-accent)] fill-current" aria-hidden="true" />
+            </div>
+            {!compactRail && (
+              <div className="flex flex-col min-w-0">
+                <span className="font-bold text-[15px] tracking-tight text-[var(--label-primary)] truncate">
+                  KV Download
+                </span>
+                <span className="text-[11px] font-medium text-[var(--label-tertiary)] truncate">
+                  Personal Media Studio
+                </span>
               </div>
+            )}
+          </div>
 
-              {item.id === 'download-center' && totalTasks > 0 && (
-                <Badge
-                  label={String(totalTasks)}
-                  variant={isActive ? 'purple' : 'neutral'}
-                />
+          {navMode === 'sidebar' && (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              title={isCollapsed ? 'Expand sidebar (⌘\\)' : 'Collapse sidebar (⌘\\)'}
+              className="apple-focus w-8 h-8 rounded-[10px] flex items-center justify-center text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--surface-hover)] transition-colors cursor-pointer shrink-0"
+            >
+              {isCollapsed ? (
+                <PanelLeftOpen className="w-4 h-4" />
+              ) : (
+                <PanelLeftClose className="w-4 h-4" />
               )}
             </button>
-          );
-        })}
-      </nav>
+          )}
+        </div>
 
-      {/* Live Engine Diagnostics */}
-      <div className="p-3 border-t border-[var(--color-border)]">
-        <div className="rounded-lg px-3 py-2.5 bg-[var(--color-background-muted)] border border-[var(--color-border)] space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-[var(--color-text-secondary)]">
-              SSE Engine
-            </span>
-            <div className="flex items-center gap-1.5">
-              <StatusDot
-                variant={isConnected ? 'success' : 'error'}
-                label={isConnected ? 'Engine connected' : 'Engine disconnected'}
-                isPulsing={isConnected}
-              />
-              <span
-                className={cn(
-                  'text-xs font-semibold',
-                  isConnected
-                    ? 'text-[var(--color-text-success)]'
-                    : 'text-[var(--color-text-error)]'
-                )}
-              >
-                {isConnected ? 'Live' : 'Offline'}
-              </span>
+        {/* Engine Status Strip near top (per Apple HIG sidebars.md: keep critical status away from bottom edge) */}
+        <div className={cn('px-2.5 pt-2.5', compactRail && 'px-2')}>
+          <div
+            title={
+              isConnected
+                ? `Engine Live${ytdlpVersion ? ` · yt-dlp ${ytdlpVersion}` : ''}`
+                : 'Engine Reconnecting'
+            }
+            className={cn(
+              'rounded-[12px] bg-[var(--surface-hover)] border border-[var(--separator)] flex items-center',
+              compactRail ? 'justify-center py-2 px-1' : 'justify-between px-3 py-2 gap-2'
+            )}
+          >
+            <div className="flex items-center gap-1.5 min-w-0">
+              {isConnected ? (
+                <Wifi className="w-3.5 h-3.5 text-[var(--status-success)] shrink-0" aria-hidden="true" />
+              ) : (
+                <WifiOff className="w-3.5 h-3.5 text-[var(--status-danger)] shrink-0" aria-hidden="true" />
+              )}
+              {!compactRail && (
+                <span
+                  className={cn(
+                    'text-[12px] font-semibold truncate',
+                    isConnected ? 'text-[var(--status-success)]' : 'text-[var(--status-danger)]'
+                  )}
+                >
+                  {isConnected ? 'Live Engine' : 'Offline'}
+                </span>
+              )}
             </div>
-          </div>
-
-          <div className="flex items-center justify-between gap-2 text-[11px]">
-            <span className="text-[var(--color-text-secondary)]">yt-dlp</span>
-            <span className="font-mono tabular-nums text-[var(--color-text-primary)] truncate">
-              {ytdlpVersion || 'Checking...'}
-            </span>
+            {!compactRail && ytdlpVersion && (
+              <span className="text-[11px] font-mono tabular-nums text-[var(--label-tertiary)] truncate">
+                {ytdlpVersion}
+              </span>
+            )}
           </div>
         </div>
+
+        {/* Navigation Destinations */}
+        <nav aria-label="Primary" className="flex-1 px-2 py-3 space-y-1 overflow-y-auto">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            const showBadge = item.id === 'download-center' && totalTasks > 0;
+
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                aria-current={isActive ? 'page' : undefined}
+                aria-label={item.label}
+                title={item.label}
+                className={cn(
+                  'apple-focus relative w-full flex items-center rounded-[13px] transition-colors cursor-pointer',
+                  compactRail
+                    ? 'flex-col justify-center gap-1 py-2.5 px-1 min-h-[54px]'
+                    : 'justify-between px-3 py-2.5 min-h-[42px] text-left',
+                  isActive
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent-text)] font-semibold'
+                    : 'text-[var(--label-secondary)] hover:text-[var(--label-primary)] hover:bg-[var(--surface-hover)] font-medium'
+                )}
+              >
+                <div
+                  className={cn(
+                    'flex items-center min-w-0',
+                    compactRail ? 'flex-col gap-1' : 'gap-2.5'
+                  )}
+                >
+                  <Icon
+                    className={cn(
+                      'w-[18px] h-[18px] shrink-0',
+                      isActive ? 'text-[var(--accent-text)]' : 'text-[var(--label-secondary)]'
+                    )}
+                    aria-hidden="true"
+                  />
+                  <span
+                    className={cn(
+                      'truncate',
+                      compactRail ? 'text-[11px] leading-tight' : 'text-[14px]'
+                    )}
+                  >
+                    {compactRail ? item.shortLabel : item.label}
+                  </span>
+                </div>
+
+                {showBadge && (
+                  <span
+                    className={cn(
+                      'inline-flex items-center justify-center rounded-full text-[11px] font-mono font-bold tabular-nums',
+                      compactRail
+                        ? 'absolute top-1.5 right-1.5 min-w-[18px] h-[18px] px-1 bg-[var(--accent)] text-[var(--on-accent)]'
+                        : 'min-w-[22px] h-[20px] px-1.5 bg-[var(--accent)] text-[var(--on-accent)]'
+                    )}
+                  >
+                    {totalTasks > 99 ? '99+' : totalTasks}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
       </div>
     </aside>
   );

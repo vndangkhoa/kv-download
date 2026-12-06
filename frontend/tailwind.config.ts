@@ -1,9 +1,6 @@
 import type { Config } from 'tailwindcss';
 
 const config: Config = {
-  corePlugins: {
-    preflight: false,
-  },
   content: [
     './src/pages/**/*.{js,ts,jsx,tsx,mdx}',
     './src/components/**/*.{js,ts,jsx,tsx,mdx}',
@@ -13,22 +10,36 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        primary: {
-          DEFAULT: '#6d28d9',
-          hover: '#5b21b6',
-          dark: '#5b21b6',
-          light: '#8b5cf6',
+        accent: {
+          DEFAULT: 'var(--accent)',
+          hover: 'var(--accent-hover)',
+          soft: 'var(--accent-soft)',
+          text: 'var(--accent-text)',
         },
-        surface: {
-          DEFAULT: '#131520',
-          variant: '#161926',
-          light: '#ffffff',
-          'light-variant': '#f4f6fb',
-        },
+        canvas: 'var(--surface-canvas)',
+        card: 'var(--surface-card)',
+        elevated: 'var(--surface-elevated)',
+        secondary: 'var(--surface-secondary)',
       },
       fontFamily: {
-        sans: ['Hanken Grotesk', 'system-ui', '-apple-system', 'sans-serif'],
-        mono: ['JetBrains Mono', 'Menlo', 'monospace'],
+        sans: [
+          '-apple-system',
+          'BlinkMacSystemFont',
+          '"SF Pro Text"',
+          '"SF Pro Display"',
+          'system-ui',
+          '"Segoe UI"',
+          'Roboto',
+          'sans-serif',
+        ],
+        mono: [
+          'ui-monospace',
+          '"SF Mono"',
+          'SFMono-Regular',
+          'Menlo',
+          'Consolas',
+          'monospace',
+        ],
       },
     },
   },
